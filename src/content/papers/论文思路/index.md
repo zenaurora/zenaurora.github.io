@@ -7,7 +7,6 @@ authors:
 tags:
   - Time Series
   - Research Ideas
-draft: true
 ---
 
 physics former 里面引入的物理先验

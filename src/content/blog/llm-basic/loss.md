@@ -7,7 +7,6 @@ authors:
 tags:
   - LLM
   - Loss Function
-draft: true
 ---
 
 ----

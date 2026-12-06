@@ -7,7 +7,6 @@ authors:
 tags:
   - Vision Transformer
   - Representation Learning
-draft: true
 ---
 
 ### vision transformer need registers
