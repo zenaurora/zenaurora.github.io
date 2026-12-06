@@ -1,4 +1,3 @@
-
 ---
 title: "FFN 与激活函数"
 description: "整理 Transformer 前馈网络的基本结构，以及 ReLU、GeLU、Swish 和 SiLU 等激活函数。"

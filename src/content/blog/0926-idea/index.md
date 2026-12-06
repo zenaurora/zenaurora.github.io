@@ -1,4 +1,3 @@
-
 ---
 title: "0926 Idea：时序 Patch + 原型学习"
 description: "国庆期间要写的 idea 论文初稿：把时序切成 patch，用 patch 间的变化做原型聚类。"
