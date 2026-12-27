@@ -1,0 +1,45 @@
+article:is([data-url="/blog/grpo"], [data-url^="/blog/grpo/"]) prose-content {
+  @media (max-width: 44rem) {
+    table :is(th, td) {
+      min-width: 3.5em;
+      padding-inline: 0.4em;
+    }
+  }
+
+  /* The token grids need one narrow column per position. */
+  table:has(th:nth-child(5)) :is(th, td) {
+    min-width: 2.5em;
+    padding-inline: clamp(0.25em, 1.2vw, 1em);
+    text-align: center;
+  }
+
+  /* Temml renders successive lines of a derivation as a MathML table. */
+  math-display mtd {
+    padding-block: 0.35em;
+
+    &.tml-left {
+      text-align: left;
+      text-align: -webkit-left;
+    }
+
+    &.tml-right {
+      text-align: right;
+      text-align: -webkit-right;
+    }
+  }
+
+  /* Keep the Python indentation when the code and line numbers share a narrow screen. */
+  @media (max-width: 24rem) {
+    .expressive-code pre.wrap {
+      .ec-line .code {
+        min-width: 0;
+        padding-right: 0.6em;
+        overflow-wrap: anywhere;
+      }
+
+      .ln {
+        padding-inline: 0.4em;
+      }
+    }
+  }
+}
