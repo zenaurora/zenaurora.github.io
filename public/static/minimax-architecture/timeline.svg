@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="398" viewBox="0 0 720 398" role="img" aria-labelledby="title desc">
+<title id="title">提前两层发起预取</title><desc id="desc">主干计算与选块、取页并行。主注意力在需要 KV 前检查数据是否到达。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="396.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="29" y="46" fill="#142e3a" font-weight="650" text-anchor="start" font-size="26" class="tt">第 12 层的历史页何时到达？</text>
+<text x="30" y="94" fill="#204d76" font-weight="620" text-anchor="start" font-size="22" class="tt">第 10 层注意力写回</text>
+<text x="690" y="94" fill="#204d76" font-weight="620" text-anchor="end" font-size="22" class="tt">第 12 层检查</text>
+<path d="M34 107 L34 299" fill="none" stroke="#204d76" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6"/>
+<path d="M682 107 L682 299" fill="none" stroke="#204d76" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6"/>
+<rect x="40" y="128" width="206" height="58" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="143.0" y="164.7" fill="#204d76" font-weight="610" text-anchor="middle" font-size="22" class="tt">第 10 层前馈</text>
+<rect x="255" y="128" width="206" height="58" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="358.0" y="164.7" fill="#204d76" font-weight="610" text-anchor="middle" font-size="22" class="tt">第 11 层注意力</text>
+<rect x="470" y="128" width="206" height="58" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="573.0" y="164.7" fill="#204d76" font-weight="610" text-anchor="middle" font-size="22" class="tt">第 11 层前馈</text>
+<rect x="40" y="221" width="191" height="59" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="135.5" y="258.2" fill="#98451d" font-weight="610" text-anchor="middle" font-size="22" class="tt">选块，查缓存</text>
+<path d="M236 250 L276 250" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<rect x="281" y="221" width="260" height="59" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="411.0" y="258.2" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">异步读取缺失页</text>
+<path d="M545 250 L673 250" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)" stroke-dasharray="6 6"/>
+<text x="611" y="238" fill="#086554" font-weight="620" text-anchor="middle" font-size="20" class="tt">已就绪</text>
+<path d="M33 309 L689 309" fill="none" stroke="#48616c" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<text x="35" y="359" fill="#48616c" font-weight="520" text-anchor="start" font-size="22" class="tt">重叠区间示意，条长不代表实测耗时</text>
+</svg>

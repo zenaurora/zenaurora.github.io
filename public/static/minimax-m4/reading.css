@@ -1,0 +1,58 @@
+/* This file is linked only by the four MiniMax M4 articles. */
+article[data-url^="/blog/minimax-m4"] prose-content {
+  img { display: block; max-width: 100%; height: auto; }
+  details { padding-inline-start: .9em; border-inline-start: 2px solid var(--border); }
+  summary { text-decoration: underline; text-underline-offset: .2em; text-decoration-color: var(--muted-foreground); }
+  table { max-width: 100%; font-variant-numeric: tabular-nums; }
+  > table :is(th, td), details table :is(th, td) {
+    min-width: 3.5em;
+    padding: .5em .65em;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+  > table th, details table th { vertical-align: bottom; }
+  table [align="right"] { text-align: right; }
+  table [align="center"] { text-align: center; }
+  .m4-benchmarks table {
+    :is(th, td) {
+      min-width: 3.7em;
+      padding: .48em .55em;
+      text-align: right;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    :is(th, td):first-child {
+      position: sticky;
+      left: 0;
+      background-color: var(--background);
+      min-width: 8.6em;
+      max-width: 11em;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      box-shadow: 1px 0 var(--table-border);
+    }
+    :is(th, td):nth-child(5) { border-inline-end: 1px solid var(--table-border); }
+    u { text-underline-offset: .18em; }
+    strong { font-weight: 650; }
+  }
+  /* Keep the first column understandable in prose-heavy tables. */
+  > table:has(th:nth-child(2):last-child) :is(th, td):first-child { min-width: 6.5em; }
+  @media (width < 36rem) {
+    > table :is(th, td), details table :is(th, td) { padding-inline: .37em; line-height: 1.6; }
+    > table:has(th:nth-child(3):last-child) :is(th, td):first-child { min-width: 5.3em; }
+  }
+  @media (width < 23rem) {
+    math-display { font-size: var(--step--1); }
+  }
+}
+article[data-url="/blog/minimax-m4"] prose-content {
+  > table:has(th:nth-child(4)) :is(th, td) { white-space: nowrap; }
+  > table:has(th:nth-child(3):last-child) :is(th, td):last-child { min-width: 4.25em; }
+}
+article[data-url="/blog/minimax-m4/guide"] prose-content {
+  > table:has(th:nth-child(3):last-child) :is(th, td):first-child { min-width: 6.4em; }
+  > table:has(th:nth-child(4)) :is(th, td) { text-align: center; min-width: 3em; }
+}
+

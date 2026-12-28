@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="458" viewBox="0 0 720 458" role="img" aria-labelledby="title desc">
+<title id="title">让教师和学生对齐到窗口</title><desc id="desc">九个主头先在三十二个位置上归一化，再合成三组、八个窗口。学生用三个查询对八个代表键打分。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="456.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="30" y="43" fill="#142e3a" font-weight="670" text-anchor="start" font-size="25" class="tt">同一批历史窗口，两种聚合顺序</text>
+<text x="183" y="93" fill="#086554" font-weight="660" text-anchor="middle" font-size="24" class="tt">教师主分支</text>
+<text x="537" y="93" fill="#98451d" font-weight="660" text-anchor="middle" font-size="24" class="tt">学生索引器</text>
+<rect x="24" y="116" width="318" height="56" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="183.0" y="152.05" fill="#086554" font-weight="610" text-anchor="middle" font-size="23" class="tt">9 个头 × 32 个位置</text>
+<rect x="378" y="116" width="318" height="56" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="537.0" y="152.05" fill="#98451d" font-weight="610" text-anchor="middle" font-size="23" class="tt">32 个索引键</text>
+<path d="M183 174 L183 211" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<path d="M537 174 L537 211" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<text x="199" y="200" fill="#086554" font-weight="600" text-anchor="start" font-size="19" class="tt">逐头 softmax</text>
+<text x="553" y="200" fill="#98451d" font-weight="600" text-anchor="start" font-size="19" class="tt">探针池化</text>
+<rect x="24" y="216" width="318" height="56" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="183.0" y="252.05" fill="#086554" font-weight="610" text-anchor="middle" font-size="23" class="tt">组内 3 个头求均值</text>
+<rect x="378" y="216" width="318" height="56" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="537.0" y="252.05" fill="#98451d" font-weight="610" text-anchor="middle" font-size="23" class="tt">8 个窗口代表键</text>
+<path d="M183 274 L183 317" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<path d="M537 274 L537 317" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<text x="199" y="304" fill="#086554" font-weight="600" text-anchor="start" font-size="19" class="tt">窗内概率求和</text>
+<text x="553" y="304" fill="#98451d" font-weight="600" text-anchor="start" font-size="19" class="tt">3 个查询打分</text>
+<rect x="89" y="322" width="22" height="22" rx="2" fill="#086554" stroke="none" stroke-width="0"/>
+<rect x="113" y="322" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="137" y="322" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="161" y="322" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="185" y="322" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="209" y="322" width="22" height="22" rx="2" fill="#086554" stroke="none" stroke-width="0"/>
+<rect x="233" y="322" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="257" y="322" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="89" y="346" width="22" height="22" rx="2" fill="#086554" stroke="none" stroke-width="0"/>
+<rect x="113" y="346" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="137" y="346" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="161" y="346" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="185" y="346" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="209" y="346" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="233" y="346" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="257" y="346" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="89" y="370" width="22" height="22" rx="2" fill="#086554" stroke="none" stroke-width="0"/>
+<rect x="113" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="137" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="161" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="185" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="209" y="370" width="22" height="22" rx="2" fill="#a3c6bb" stroke="none" stroke-width="0"/>
+<rect x="233" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="257" y="370" width="22" height="22" rx="2" fill="#d0e5df" stroke="none" stroke-width="0"/>
+<rect x="443" y="322" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="467" y="322" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="491" y="322" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="515" y="322" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="539" y="322" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="563" y="322" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="587" y="322" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="611" y="322" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="443" y="346" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="467" y="346" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="491" y="346" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="515" y="346" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="539" y="346" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="563" y="346" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="587" y="346" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="611" y="346" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="443" y="370" width="22" height="22" rx="2" fill="#98451d" stroke="none" stroke-width="0"/>
+<rect x="467" y="370" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="491" y="370" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="515" y="370" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="539" y="370" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="563" y="370" width="22" height="22" rx="2" fill="#d58a5d" stroke="none" stroke-width="0"/>
+<rect x="587" y="370" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<rect x="611" y="370" width="22" height="22" rx="2" fill="#f2d3bc" stroke="none" stroke-width="0"/>
+<path d="M436 357 L285 357" fill="none" stroke="#48616c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="360" y="345" fill="#48616c" font-weight="650" text-anchor="middle" font-size="22" class="tt">KL</text>
+<text x="183" y="430" fill="#086554" font-weight="640" text-anchor="middle" font-size="23" class="tt">3 × 8 概率</text>
+<text x="537" y="430" fill="#98451d" font-weight="640" text-anchor="middle" font-size="23" class="tt">3 × 8 分数</text>
+</svg>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="402" viewBox="0 0 720 402" role="img" aria-labelledby="title desc">
+<title id="title">M4 的单层主缓存</title><desc id="desc">同一份 KV 中的全部通道用于匹配，未旋转的 192 维用于读值。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="400.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="28" y="43" fill="#142e3a" font-weight="650" text-anchor="start" font-size="25" class="tt">一个历史位置的主缓存</text>
+<text x="690" y="43" fill="#48616c" font-weight="550" text-anchor="end" font-size="23" class="tt">256 维</text>
+<rect x="30.0" y="72" width="38.4" height="48" rx="3" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="71.4" y="72" width="38.4" height="48" rx="3" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="112.8" y="72" width="38.4" height="48" rx="3" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="154.2" y="72" width="38.4" height="48" rx="3" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="195.6" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="237.0" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="278.4" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="319.8" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="361.2" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="402.59999999999997" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="444.0" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="485.4" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="526.8" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="568.1999999999999" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="609.6" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="651.0" y="72" width="38.4" height="48" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<text x="110" y="153" fill="#98451d" font-weight="650" text-anchor="middle" font-size="21" class="tt">64 维旋转</text>
+<text x="446" y="153" fill="#086554" font-weight="650" text-anchor="middle" font-size="22" class="tt">192 维不旋转</text>
+<path d="M31 164 L31 180 L688 180 L688 164" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M173 181 L173 219" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<path d="M531 164 L531 219" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<rect x="30" y="222" width="292" height="58" rx="8" fill="#f0f3f3" stroke="none" stroke-width="1.4"/>
+<text x="176.0" y="258.7" fill="#142e3a" font-weight="610" text-anchor="middle" font-size="22" class="tt">K 参与匹配  ·  256 维</text>
+<rect x="393" y="222" width="298" height="58" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="542.0" y="258.7" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">V 提供内容  ·  192 维</text>
+<path d="M174 282 L174 318" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<path d="M542 282 L542 318" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<rect x="30" y="321" width="292" height="54" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="176.0" y="356.05" fill="#204d76" font-weight="610" text-anchor="middle" font-size="23" class="tt">每个头分配权重</text>
+<path d="M325 348 L389 348" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<rect x="393" y="321" width="298" height="54" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="542.0" y="355.7" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">逐行加权得到 192 维</text>
+</svg>

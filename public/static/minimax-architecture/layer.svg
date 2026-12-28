@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="520" viewBox="0 0 720 520" role="img" aria-labelledby="title desc">
+<title id="title">第 12 层如何读写残差流</title><desc id="desc">前瞻由早两层的状态决定读哪些行。主分支完成注意力后经过专家，两处相加都保持宽度。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="518.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="30" y="43" fill="#142e3a" font-weight="650" text-anchor="start" font-size="26" class="tt">第 12 层</text>
+<text x="690" y="42" fill="#48616c" font-weight="500" text-anchor="end" font-size="21" class="tt">固定一个查询位置</text>
+<path d="M30 62 L690 62" fill="none" stroke="#d2dfdf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="32" y="84" width="254" height="50" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="159.0" y="117.05" fill="#98451d" font-weight="610" text-anchor="middle" font-size="23" class="tt">第 10 层注意力后</text>
+<rect x="358" y="84" width="328" height="50" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="522.0" y="117.05" fill="#204d76" font-weight="610" text-anchor="middle" font-size="23" class="tt">第 12 层入口  ·  7,168 维</text>
+<path d="M159 135 L159 163" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<rect x="32" y="167" width="254" height="56" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="159.0" y="202.7" fill="#98451d" font-weight="610" text-anchor="middle" font-size="22" class="tt">本层索引器选历史块</text>
+<rect x="358" y="167" width="294" height="56" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="505.0" y="202.7" fill="#204d76" font-weight="610" text-anchor="middle" font-size="22" class="tt">归一化，投影 Q、KV</text>
+<path d="M505 135 L505 163" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<path d="M505 225 L505 253" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<path d="M159 225 L159 284 L308 284" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<text x="231" y="274" fill="#98451d" font-weight="600" text-anchor="middle" font-size="21" class="tt">位置表</text>
+<rect x="312" y="256" width="290" height="56" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="457.0" y="291.7" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">主注意力与输出投影</text>
+<path d="M665 135 L665 260" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<path d="M605 284 L640 284" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<circle cx="665" cy="284" r="19" fill="#ffffff" stroke="#204d76" stroke-width="2"/>
+<text x="665" y="292" fill="#204d76" font-weight="600" text-anchor="middle" font-size="29" class="tt">+</text>
+<text x="34" y="352" fill="#48616c" font-weight="540" text-anchor="start" font-size="23" class="tt">第一次写回</text>
+<path d="M180 344 L308 344" fill="none" stroke="#d2dfdf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="318" y="352" fill="#204d76" font-weight="600" text-anchor="start" font-size="23" class="tt">R₁₂   ·   仍为 7,168 维</text>
+<path d="M665 305 L665 344 L581 344 L581 372" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<rect x="312" y="375" width="290" height="56" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="457.0" y="410.7" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">归一化，路由与专家</text>
+<path d="M665 344 L665 380" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<circle cx="665" cy="403" r="19" fill="#ffffff" stroke="#204d76" stroke-width="2"/>
+<text x="665" y="411" fill="#204d76" font-weight="600" text-anchor="middle" font-size="29" class="tt">+</text>
+<path d="M605 403 L640 403" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<path d="M665 426 L665 477 L606 477" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<text x="34" y="485" fill="#48616c" font-weight="540" text-anchor="start" font-size="23" class="tt">第二次写回</text>
+<path d="M180 477 L308 477" fill="none" stroke="#d2dfdf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="318" y="485" fill="#204d76" font-weight="600" text-anchor="start" font-size="23" class="tt">第 13 层入口  ·  7,168 维</text>
+</svg>

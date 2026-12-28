@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 342 158" width="684" height="316" role="img" aria-labelledby="title desc">
+  <title id="title">Muon 迭代时，同一个单位圆会变成什么形状？</title>
+  <desc id="desc">虚线是半径为 1 的参照圆，实线是按 MiniMax M4 附录 C 表 3 计算的结果。横、纵半轴从 0.8 和 0.1 开始，到第 2 步分别约为 1.268 和 1.401，第 10 步都接近 1。</desc>
+  <style>
+    svg { color: #182627; background: #f8faf9; --axis: #b7c4c3; --ref: #ad5624; --data: #00685e; }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #f3f6f4; background: #192222; --axis: #586965; --ref: #ffb98f; --data: #85dfca; }
+    }
+    text { text-anchor: middle; fill: currentColor; font: 600 13px system-ui, sans-serif; }
+    .pair { font: 12px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    path { stroke: var(--axis); stroke-width: .8; }
+    circle { stroke: var(--ref); stroke-width: 1.2; fill: none; stroke-dasharray: 3 2.6; }
+    ellipse { stroke: var(--data); stroke-width: 1.75; fill: var(--data); fill-opacity: .12; }
+  </style>
+  <!-- At each step the x and y radii equal 32 times the respective singular values. -->
+  <g transform="translate(57 80)">
+    <text y="-59">第 0 步</text>
+    <path d="M-50 0H50 M0 -50V50"/>
+    <circle r="32"/>
+    <ellipse rx="25.6" ry="3.2"/>
+    <text class="pair" y="68">0.800，0.100</text>
+  </g>
+  <g transform="translate(171 80)">
+    <text y="-59">第 2 步</text>
+    <path d="M-50 0H50 M0 -50V50"/>
+    <circle r="32"/>
+    <ellipse rx="40.564905" ry="44.836851"/>
+    <text class="pair" y="68">1.268，1.401</text>
+  </g>
+  <g transform="translate(285 80)">
+    <text y="-59">第 10 步</text>
+    <path d="M-50 0H50 M0 -50V50"/>
+    <ellipse rx="32.000003" ry="32.005128"/>
+    <circle r="32"/>
+    <text class="pair" y="68">1.000，1.000</text>
+  </g>
+</svg>

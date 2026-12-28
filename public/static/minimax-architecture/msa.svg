@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="586" viewBox="0 0 720 586" role="img" aria-labelledby="title desc">
+<title id="title">MSA2 先做索引，再读主 KV</title><desc id="desc">展示一块中十六个 token 与四个窗口的关系。每个索引头为四个窗口打分，再跨头取最大值，决定这块是否参加主注意力。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="584.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="30" y="44" fill="#142e3a" font-weight="670" text-anchor="start" font-size="26" class="tt">索引分支</text>
+<text x="691" y="43" fill="#48616c" font-weight="500" text-anchor="end" font-size="22" class="tt">跟踪一个 16-token 块</text>
+<rect x="30" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="69" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="108" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="147" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<path d="M47 122 L106 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M86 122 L106 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M125 122 L106 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M164 122 L106 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="30" y="150" width="152" height="50" rx="8" fill="#f0f3f3" stroke="none" stroke-width="1.4"/>
+<text x="106.0" y="182.7" fill="#48616c" font-weight="610" text-anchor="middle" font-size="22" class="tt">窗口 0</text>
+<path d="M106 202 L106 230" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<rect x="198" y="72" width="35" height="45" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="237" y="72" width="35" height="45" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="276" y="72" width="35" height="45" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="315" y="72" width="35" height="45" rx="3" fill="#086554" stroke="none" stroke-width="1.4"/>
+<path d="M215 122 L274 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M254 122 L274 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M293 122 L274 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M332 122 L274 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="198" y="150" width="152" height="50" rx="8" fill="#d9eee7" stroke="none" stroke-width="1.4"/>
+<text x="274.0" y="182.7" fill="#086554" font-weight="610" text-anchor="middle" font-size="22" class="tt">窗口 1</text>
+<path d="M274 202 L274 230" fill="none" stroke="#086554" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m1)"/>
+<rect x="366" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="405" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="444" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="483" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<path d="M383 122 L442 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M422 122 L442 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M461 122 L442 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M500 122 L442 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="366" y="150" width="152" height="50" rx="8" fill="#f0f3f3" stroke="none" stroke-width="1.4"/>
+<text x="442.0" y="182.7" fill="#48616c" font-weight="610" text-anchor="middle" font-size="22" class="tt">窗口 2</text>
+<path d="M442 202 L442 230" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<rect x="534" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="573" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="612" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<rect x="651" y="72" width="35" height="45" rx="3" fill="#9abfb7" stroke="none" stroke-width="1.4"/>
+<path d="M551 122 L610 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M590 122 L610 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M629 122 L610 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M668 122 L610 149" fill="none" stroke="#a3c6bb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="534" y="150" width="152" height="50" rx="8" fill="#f0f3f3" stroke="none" stroke-width="1.4"/>
+<text x="610.0" y="182.7" fill="#48616c" font-weight="610" text-anchor="middle" font-size="22" class="tt">窗口 3</text>
+<path d="M610 202 L610 230" fill="none" stroke="#48616c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m0)"/>
+<rect x="30" y="234" width="657" height="54" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="358.5" y="269.05" fill="#204d76" font-weight="610" text-anchor="middle" font-size="23" class="tt">16 个索引头 × 4 个窗口，得到一张分数表</text>
+<path d="M157 291 L157 324" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<rect x="30" y="328" width="254" height="55" rx="8" fill="#e1ecf6" stroke="none" stroke-width="1.4"/>
+<text x="157.0" y="363.55" fill="#204d76" font-weight="610" text-anchor="middle" font-size="23" class="tt">取全表最大值</text>
+<path d="M288 356 L366 356" fill="none" stroke="#204d76" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m3)"/>
+<rect x="370" y="328" width="317" height="55" rx="8" fill="#fae6d5" stroke="none" stroke-width="1.4"/>
+<text x="528.5" y="363.55" fill="#98451d" font-weight="610" text-anchor="middle" font-size="23" class="tt">用块分数参与 Top-k</text>
+<path d="M29 415 L689 415" fill="none" stroke="#d2dfdf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="30" y="461" fill="#142e3a" font-weight="670" text-anchor="start" font-size="26" class="tt">主分支</text>
+<text x="145" y="460" fill="#086554" font-weight="580" text-anchor="start" font-size="23" class="tt">入选就取回原来的 16 行</text>
+<path d="M620 386 L620 472" fill="none" stroke="#98451d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#m2)"/>
+<rect x="30.0" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="30.0" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="71.4" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="71.4" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="112.8" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="112.8" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="154.2" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="154.2" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="195.6" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="195.6" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="237.0" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="237.0" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="278.4" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="278.4" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="319.8" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="319.8" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="361.2" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="361.2" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="402.59999999999997" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="402.59999999999997" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="444.0" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="444.0" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="485.4" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="485.4" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="526.8" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="526.8" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="568.1999999999999" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="568.1999999999999" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="609.6" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="609.6" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<rect x="651.0" y="480" width="38.4" height="28" rx="2" fill="#204d76" stroke="none" stroke-width="1.4"/>
+<rect x="651.0" y="511" width="38.4" height="22" rx="2" fill="#086554" stroke="none" stroke-width="1.4"/>
+<text x="358" y="565" fill="#142e3a" font-weight="540" text-anchor="middle" font-size="22" class="tt">128 个主查询头在展开后的有效位置上做注意力</text>
+</svg>

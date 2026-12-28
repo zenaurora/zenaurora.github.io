@@ -1,0 +1,132 @@
+/* These styles are local to each experiment's shadow root. The article's
+   own type and theme carry through to the interactive figures. */
+:host {
+  display: block;
+  margin: 1.3rem 0 1.7rem;
+  container-type: inline-size;
+  --paper: var(--background, light-dark(#fafafa, #121212));
+  --ink: var(--foreground, light-dark(#171717, #fafafa));
+  --sub: color-mix(in oklab, var(--ink) 74%, var(--paper));
+  --line: color-mix(in oklab, var(--ink) 18%, var(--paper));
+  --picked: light-dark(#00685e, #85dfca);
+  --other: light-dark(#a14218, #ffb98f);
+  --quiet: color-mix(in oklab, var(--ink) 46%, var(--paper));
+  --tint: color-mix(in oklab, var(--picked) 7%, var(--paper));
+  font: 400 var(--step--1, .94rem)/1.55 var(--font-sans, sans-serif);
+  color: var(--ink);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--picked);
+  overflow-wrap: anywhere;
+}
+*, *::before, *::after { box-sizing: border-box; }
+.paper { border-top: 2px solid var(--picked); padding: .8rem 0 0; }
+button, label, input, select { font: inherit; color: inherit; cursor: pointer; }
+input { margin: 0; }
+button, select {
+  background: var(--paper);
+  border: 1px solid var(--quiet);
+  padding: .38rem .72rem;
+  border-radius: .32rem;
+  min-height: 2.45rem;
+}
+button:hover:not(:disabled), select:hover { background-color: var(--tint); border-color: var(--picked); }
+button:disabled, input:disabled { opacity: .55; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--picked);
+  outline-offset: .15rem;
+}
+button.major { color: var(--paper); background-color: var(--picked); border-color: var(--picked); }
+button.major:hover:not(:disabled) { background: color-mix(in oklab, var(--picked) 80%, var(--ink)); }
+button.reset { border: 0; color: var(--sub); padding-inline: .35rem; margin-left: auto; text-decoration: underline; text-underline-offset: .22em; }
+b, legend, .answer > :first-child { font-weight: 600; }
+.controls, .steps, .legend, .toggle, fieldset label {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+}
+.controls, .steps { flex-wrap: wrap; }
+.controls b { color: var(--picked); }
+input[type="range"] { flex: 1 1 6rem; height: 2.5rem; min-width: 4rem; }
+input[type="checkbox"], input[type="radio"] { flex: none; width: 1rem; height: 1rem; }
+.toggle, fieldset label { min-height: 2.5rem; }
+fieldset { min-inline-size: 0; margin: 0 0 .4rem; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: .32rem; }
+.row {
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  align-items: center;
+  column-gap: .7rem;
+  min-height: 2.58rem;
+  color: var(--sub);
+}
+.row > :last-child { text-align: right; }
+.blocks .row { grid-template-columns: 6.6em minmax(0,1fr) 4em 4.8em; }
+.blocks .row > :nth-child(3) { text-align: center; }
+.blocks label:first-child { display: flex; gap: .45em; align-items: center; min-height: 2.5rem; }
+.blocks label b { min-width: 1.2em; text-align: center; font-weight: 500; }
+.check { display: grid; place-items: center; height: 100%; }
+.experts .row { grid-template-columns: 3em 3.5em minmax(0,1fr) 5em; text-align: left; }
+.judge .row { grid-template-columns: minmax(0,1fr) 3.6em 3.4em 3.5em; padding-block: .4rem; }
+.judge .row > :not(:first-child) { text-align: right; }
+.judge .example { display: block; color: var(--sub); font-size: .91em; }
+.row.labels { min-height: 2.35rem; font-size: 1em; padding: .15rem 0; }
+.labels > span { font-size: .91em; }
+.row.selected { color: var(--picked); }
+.row.fetch { color: var(--other); }
+.row.selected .weight, .row.selected .access { font-weight: 600; }
+.score { display: flex; gap: .5rem; align-items: center; }
+.track { display: block; flex: 1; background: var(--line); height: .54rem; }
+.track i { display: block; height: 100%; background: currentColor; }
+.row:not(.selected) .track i { background: var(--quiet); }
+.fixed i { background: repeating-linear-gradient(120deg, currentColor, currentColor 2px, transparent 2px, transparent 5px); }
+.number { min-width: 2.7em; text-align: right; }
+.answer { padding: .82rem 1rem; background: var(--tint); line-height: 1.65; }
+.note { color: var(--sub); margin-top: .16rem; }
+.legend { flex-wrap: wrap; margin: .6rem 0 .45rem; column-gap: 1.2rem; }
+.legend span { display: inline-flex; gap: .38rem; align-items: center; }
+.legend span::before { content: ""; display: inline-block; width: 1.3rem; border-top: 3px solid var(--picked); }
+.legend span:last-child::before { border-top: 2px dashed var(--other); }
+.chart { height: 180px; }
+svg { width: 100%; height: 100%; display: block; }
+svg text { font-family: var(--font-sans, sans-serif); font-size: 12px; fill: var(--sub); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.curve { fill: none; stroke: var(--picked); stroke-width: 2.3; stroke-linejoin: round; }
+.target { stroke: var(--other); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.cursor { stroke: var(--picked); stroke-width: 1; stroke-dasharray: 2 2; }
+circle { fill: var(--picked); }
+.dot { stroke: var(--paper); stroke-width: 1.7; }
+.geometry {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(.5rem, 5cqi, 2.5rem);
+  margin: .5rem 0 1rem;
+}
+.geometry svg { width: min(38%, 10rem); height: auto; }
+.geometry .shape, .geometry .flat { stroke: var(--picked); stroke-width: 2; fill: var(--picked); fill-opacity: .12; }
+.geometry .reference { stroke: var(--other); stroke-dasharray: 4 3; stroke-width: 1.3; fill: none; }
+.axes { white-space: pre-line; line-height: 1.85; }
+.axes::first-line { font-weight: 600; color: var(--picked); }
+.steps, .chart + .controls { margin: .32rem 0 .8rem; }
+.count { color: var(--sub); margin-left: auto; }
+@container (max-width: 25rem) {
+  .row { column-gap: .34rem; }
+  .blocks .row { grid-template-columns: 5.6em minmax(0,1fr) 3em 4em; }
+  .blocks label:first-child { gap: .14em; }
+  .experts .row { grid-template-columns: 2.4em 2.6em minmax(0,1fr) 4em; }
+  .judge .row { grid-template-columns: minmax(0,1fr) 2.7em 2.6em 3em; }
+  .score { gap: .15rem; }
+  .answer { padding: .7rem; }
+  .steps, .controls { column-gap: .5rem; }
+  .steps button { padding-inline: .5rem; }
+  .controls input[type="range"] { flex-basis: 4rem; }
+}
+@container (max-width: 18rem) {
+  .blocks .track { display: none; }
+  .steps .count { width: 100%; text-align: right; }
+}
+@media print {
+  button, input[type="range"] { display: none; }
+  .paper { break-inside: avoid; }
+}

@@ -1,0 +1,57 @@
+/* Confined to the nine posts in this series. */
+article:is([data-url="/blog/minimax-architecture"], [data-url^="/blog/minimax-architecture/"]) prose-content {
+  img { display:block; max-width:100%; height:auto; margin-block:1.35em; }
+  a:has(> img) { display:block; cursor:zoom-in; }
+  :is(.expressive-code, math-display, table, [data-arch]) { max-width:100%; min-width:0; }
+  [data-arch] { margin-block:1.5em; }
+  [data-arch]:not([data-ready]) { display:none; }
+  details {
+    margin-block:1.1em 1.45em;
+    padding-inline-start:.9em;
+    border-inline-start:2px solid var(--border,#c1c9c8);
+  }
+  summary {
+    cursor:pointer;
+    font-size:.94em;
+    line-height:1.72;
+    text-underline-offset:.22em;
+    text-decoration:underline;
+    text-decoration-color:var(--muted-foreground,#899392);
+  }
+  details[open] > summary { margin-block-end:.85em; }
+  details:has(+ details) { margin-block-end:.7em; }
+  table {
+    overflow-x:auto;
+    font-variant-numeric:tabular-nums;
+    line-height:1.65;
+  }
+  table :is(th,td) {
+    padding:.55em .65em;
+    min-width:3.3em;
+    word-break:normal;
+    white-space:normal;
+    overflow-wrap:break-word;
+  }
+  th { vertical-align:bottom; }
+  table [align="right"] { text-align:right; }
+  table [align="center"] { text-align:center; }
+  table code { white-space:normal; overflow-wrap:anywhere; }
+  table:has(th:nth-child(2):last-child) :is(td,th):first-child { min-width:6.4em; }
+  math-display { padding-block:.2em; overflow-x:auto; }
+  math-display mtd { padding-block:.24em; }
+  math-display mtd.tml-left { text-align:left; text-align:-webkit-left; }
+  math-display mtd.tml-right { text-align:right; text-align:-webkit-right; }
+  @media (width < 37rem) {
+    math-display { font-size:.93em; }
+    table :is(th,td) { padding-inline:.37em; line-height:1.55; }
+    table:has(th:nth-child(3):last-child) :is(td,th):first-child { min-width:4.8em; }
+    table:has(th:nth-child(5)) :is(th,td) { min-width:2.55em; }
+    table:has(th:nth-child(5)) :is(th,td):first-child { min-width:6em; }
+    .expressive-code pre.wrap .ec-line .code { min-width:0; padding-right:.6em; overflow-wrap:anywhere; }
+    .expressive-code pre.wrap .ec-line .ln { padding-inline:.4em; }
+  }
+  @media (width < 23rem) {
+    math-display { font-size:.875em; }
+    details { padding-inline-start:.55em; }
+  }
+}

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="440" viewBox="0 0 720 440" role="img" aria-labelledby="title desc">
+<title id="title">真实查询梯度的奇异值</title><desc id="desc">第 23 层查询权重，按原始奇异值从大到小排列。第十个和第十一个之间有明显断层。</desc>
+<defs>
+<marker id="m0" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#48616c"/></marker>
+<marker id="m1" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#086554"/></marker>
+<marker id="m2" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#98451d"/></marker>
+<marker id="m3" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#204d76"/></marker>
+<marker id="m4" viewBox="0 0 12 12" markerWidth="6" markerHeight="6" refX="10" refY="6" orient="auto-start-reverse"><path d="M1 1L11 6L1 11Z" fill="#142e3a"/></marker>
+</defs><style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}.num{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}</style>
+<rect x="0.7" y="0.7" width="718.6" height="438.6" rx="12" fill="#fafbf9" stroke="#d2dfdf" stroke-width="1.4"/>
+<text x="28" y="43" fill="#142e3a" font-weight="660" text-anchor="start" font-size="25" class="tt">查询投影的前 12 个奇异方向</text>
+<text x="689" y="43" fill="#48616c" font-weight="530" text-anchor="end" font-size="21" class="tt">对数刻度</text>
+<rect x="596" y="94" width="107" height="263" rx="4" fill="#f0f3f3" stroke="none" stroke-width="1.4"/>
+<path d="M82 111.0 L694 111.0" fill="none" stroke="#d2dfdf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="117.0" fill="#48616c" font-weight="550" text-anchor="end" font-size="21" class="tt">1</text>
+<path d="M82 169.0 L694 169.0" fill="none" stroke="#d2dfdf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="175.0" fill="#48616c" font-weight="550" text-anchor="end" font-size="21" class="tt">10⁻²</text>
+<path d="M82 227.0 L694 227.0" fill="none" stroke="#d2dfdf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="233.0" fill="#48616c" font-weight="550" text-anchor="end" font-size="21" class="tt">10⁻⁴</text>
+<path d="M82 285.0 L694 285.0" fill="none" stroke="#d2dfdf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="291.0" fill="#48616c" font-weight="550" text-anchor="end" font-size="21" class="tt">10⁻⁶</text>
+<path d="M82 343.0 L694 343.0" fill="none" stroke="#d2dfdf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66" y="349.0" fill="#48616c" font-weight="550" text-anchor="end" font-size="21" class="tt">10⁻⁸</text>
+<text x="104" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">1</text>
+<text x="156" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">2</text>
+<text x="208" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">3</text>
+<text x="260" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">4</text>
+<text x="312" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">5</text>
+<text x="364" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">6</text>
+<text x="416" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">7</text>
+<text x="468" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">8</text>
+<text x="520" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">9</text>
+<text x="572" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">10</text>
+<text x="624" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">11</text>
+<text x="676" y="383" fill="#48616c" font-weight="550" text-anchor="middle" font-size="21" class="tt">12</text>
+<path d="M104 111.0738549663996 L156 141.10353179317804 L208 149.2079917758274 L260 156.81811392265337 L312 166.49276850229802 L364 171.56255447448603 L416 178.600820298321 L468 181.46818402763927 L520 188.86399821433628 L572 192.3404931820287 L624 341.29317705224184 L676 349.75875887958387" fill="none" stroke="#204d76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="104" cy="111.0738549663996" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="156" cy="141.10353179317804" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="208" cy="149.2079917758274" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="260" cy="156.81811392265337" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="312" cy="166.49276850229802" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="364" cy="171.56255447448603" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="416" cy="178.600820298321" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="468" cy="181.46818402763927" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="520" cy="188.86399821433628" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="572" cy="192.3404931820287" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="624" cy="341.29317705224184" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="676" cy="349.75875887958387" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<circle cx="104" cy="76" r="6.5" fill="#204d76" stroke="none" stroke-width="2"/>
+<text x="122" y="83" fill="#204d76" font-weight="620" text-anchor="start" font-size="21" class="tt">归一化的原始梯度</text>
+<path d="M104 110.99925447191895 L156 110.99924145237894 L208 110.99803554111156 L260 110.99487069498403 L312 110.99998934154316 L364 110.99420384877091 L416 110.99894751551687 L468 110.99775834100129 L520 110.99990583325105 L572 110.99971370611759 L624 187.97101952620534 L676 196.43659049117588" fill="none" stroke="#98451d" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="99" y="105.99925447191895" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="151" y="105.99924145237894" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="203" y="105.99803554111156" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="255" y="105.99487069498403" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="307" y="105.99998934154316" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="359" y="105.99420384877091" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="411" y="105.99894751551687" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="463" y="105.99775834100129" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="515" y="105.99990583325105" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="567" y="105.99971370611759" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="619" y="182.97101952620534" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="671" y="191.43659049117588" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<rect x="412" y="71" width="10" height="10" rx="1" fill="#98451d" stroke="none" stroke-width="1.4"/>
+<text x="435" y="83" fill="#98451d" font-weight="620" text-anchor="start" font-size="21" class="tt">十步迭代后</text>
+<path d="M596 94 L596 357" fill="none" stroke="#48616c" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 6"/>
+<text x="375" y="421" fill="#142e3a" font-weight="560" text-anchor="middle" font-size="21" class="tt">原始奇异值的排名</text>
+</svg>
