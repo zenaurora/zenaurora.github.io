@@ -1,4 +1,5 @@
 ---
+import ArrowRight from "@/assets/icons/arrow-right.svg"
 import ExternalIcon from "@/assets/icons/external.svg"
 import { formatDate } from "@/lib/utils"
 import { Image } from "astro:assets"
@@ -9,22 +10,18 @@ type Props = { project: CollectionEntry<"projects"> }
 const { project } = Astro.props
 const { name, description, link, tags, image, startDate, endDate } =
   project.data
+const host = link.startsWith("/") ? null : new URL(link).hostname
+const linkProps = host ? { target: "_blank", rel: "noopener noreferrer" } : {}
 ---
 
 <li>
   {image && (
-      <a
-        href={link}
-        target="_blank"
-        rel="noopener noreferrer"
-        tabindex="-1"
-        aria-hidden="true"
-      >
+      <a href={link} {...linkProps} tabindex="-1" aria-hidden="true">
         <Image src={image} alt="" width={640} height={336} />
       </a>
     )}
   <entry-info>
-    <a href={link} target="_blank" rel="noopener noreferrer">{name}</a>
+    <a href={link} {...linkProps}>{name}</a>
     <entry-meta>
       {startDate && (
           <project-dates>
@@ -42,8 +39,17 @@ const { name, description, link, tags, image, startDate, endDate } =
           </project-dates>
         )}
       <project-link>
-        <ExternalIcon aria-hidden="true" />
-        {new URL(link).hostname}
+        {host ? (
+          <>
+            <ExternalIcon aria-hidden="true" />
+            {host}
+          </>
+        ) : (
+          <>
+            <a href={link}>打开</a>
+            <ArrowRight aria-hidden="true" />
+          </>
+        )}
       </project-link>
     </entry-meta>
     <p>{description}</p>

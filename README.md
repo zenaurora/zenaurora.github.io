@@ -336,7 +336,7 @@ The project schema is defined as follows:
 | ------------- | --------------- | --------------------------------------- | -------- |
 | `name`        | `string`        | n/a                                     | Yes      |
 | `description` | `string`        | n/a                                     | Yes      |
-| `link`        | `url()`         | Must be a valid URL.                    | Yes      |
+| `link`        | `string`        | URL or site path like `/projects/taste/`. | Yes      |
 | `tags`        | `string[]`      | n/a                                     | Optional |
 | `image`       | `image()`       | Should be exactly 1200px &times; 630px. | Optional |
 | `startDate`   | `coerce.date()` | Must be in `YYYY-MM-DD` format.         | Optional |
