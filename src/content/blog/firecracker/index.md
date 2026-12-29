@@ -13,7 +13,7 @@ tags:
 
 <link rel="stylesheet" href="/static/firecracker/reading.css">
 
-<nav class="fc-skip" aria-label="课程快捷入口">
+<nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="#architecture">架构图</a>
   <a href="#walkthrough">分步演示</a>
   <a href="#notes">速查笔记</a>

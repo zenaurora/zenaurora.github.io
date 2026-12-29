@@ -384,7 +384,7 @@ const firstGroupIndex = sections.findIndex(({ id }) => Boolean(id))
       }
     })
 
-    const observer = new IntersectionObserver((entries) => {
+    const updateActiveSections = (entries: IntersectionObserverEntry[]) => {
       for (const entry of entries) {
         if (entry.target === heading) {
           const past = !entry.isIntersecting
@@ -430,13 +430,27 @@ const firstGroupIndex = sections.findIndex(({ id }) => Boolean(id))
       }
       prevActive = activeIds
       if (grew) center()
-    })
-
-    for (const block of sectionOf.keys()) observer.observe(block)
-    if (heading) {
-      observer.observe(heading)
-    } else {
-      title?.toggleAttribute("data-visible", true)
     }
+
+    const useScrollPadding = document.querySelector("[data-toc-scroll-padding]")
+    let observer: IntersectionObserver
+    const observeSections = () => {
+      // Skip text behind the sticky bars and the empty anchor at the scroll target.
+      const padding = useScrollPadding
+        ? parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
+        : 0
+      const inset = useScrollPadding ? Math.ceil(padding) + 1 : 0
+      observer?.disconnect()
+      visible.clear()
+      observer = new IntersectionObserver(updateActiveSections, {
+        rootMargin: `-${inset}px 0px 0px`,
+      })
+      for (const block of sectionOf.keys()) observer.observe(block)
+      if (heading) observer.observe(heading)
+    }
+
+    if (!heading) title?.toggleAttribute("data-visible", true)
+    observeSections()
+    if (useScrollPadding) mobile.addEventListener("change", observeSections)
   })()
 </script>
