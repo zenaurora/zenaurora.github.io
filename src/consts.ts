@@ -89,6 +89,12 @@ export const TUTORS = [
       "读完第一行，故意丢掉回信。用 SQLite 练习处理重试、迟到的结果和沙箱回收。",
   },
   {
+    href: "/blog/firecracker-workspace/",
+    label: "Firecracker 番外篇",
+    description:
+      "工作区搬出虚机后，谁能覆盖 preview.png？从 Firecracker 和 Bowl 的源码看存算分离的取舍。",
+  },
+  {
     href: "/blog/firecracker-vfs/",
     label: "Linux VFS",
     description:

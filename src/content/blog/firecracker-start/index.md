@@ -274,6 +274,12 @@ git grep -n -E \
 11. [虚机已经暂停，快照怎么还会漏掉一次中断？](/blog/firecracker-snapshot/)
 12. [Agent 已经做完了，宿主为什么又派了一次？](/blog/firecracker-sandbox/)
 
+### 番外篇｜虚机之外的工作区
+
+[工作区搬出虚机后，谁能覆盖 preview.png？](/blog/firecracker-workspace/) 用户删掉了台灯，旧任务却交回一张亮着灯的图。沿着 Firecracker 和 Bowl 的源码，试着给自己的 Agent 设计一条发布规则。
+
+### 三篇概念选读
+
 [Linux VFS](/blog/firecracker-vfs/)、[KVM](/blog/firecracker-kvm/) 和 [VirtIO](/blog/firecracker-virtio/) 是随用随查的三篇选读。第三课之前如果只想翻一篇，可以看看 VFS 里那个换了文件名的小实验。
 
 [再开一次机](#lab) · [回第一课看架构图](/blog/firecracker/#architecture) · [全部课程](/tutor/)
