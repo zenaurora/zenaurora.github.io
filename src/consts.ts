@@ -17,6 +17,11 @@ export const SITE = {
 
 export const TUTORS = [
   {
+    href: "/blog/firecracker/",
+    label: "Firecracker 第一课",
+    description: "跟着一次开机、读盘和暂停，弄懂一台 microVM。附分步演示和自测。",
+  },
+  {
     href: "/tutor/redis-io/",
     label: "Redis I/O",
     description: "从 I/O 多路复用到 Reactor 与 Proactor 的静态自学页。",

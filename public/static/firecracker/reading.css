@@ -1,0 +1,128 @@
+article[data-url="/blog/firecracker"] prose-content {
+  --fc-cpu: light-dark(#165987, #90cfff);
+  --fc-io: light-dark(#954717, #ffba82);
+  line-height: 1.82;
+  overflow-wrap: anywhere;
+  .fc-skip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 .8em;
+    margin-block: -.4em 1.1em;
+    font-size: var(--step--1);
+    border-block: 1px solid var(--border);
+    a { display: flex; min-height: 44px; align-items: center; }
+  }
+  table {
+    display:table;
+    width:100%;
+    max-width:100%;
+    line-height:1.65;
+    :is(td, th) {
+      min-width:0;
+      max-width:none;
+      padding:.65em .45em;
+      white-space:normal;
+      vertical-align:top;
+      text-align:left;
+    }
+    :is(td, th):first-child { min-width: 6em; }
+    code { white-space:normal; overflow-wrap:anywhere; }
+  }
+  .expressive-code { min-width:0; max-width:100%; }
+  .expressive-code pre.wrap .ec-line .code { min-width:0; overflow-wrap:anywhere; padding-right:.6em; }
+  .expressive-code pre.wrap .ec-line .ln { padding-inline:.4em; }
+  details {
+    border-inline-start:2px solid var(--fc-cpu);
+    padding-inline-start:1em;
+    margin-bottom:1.45em;
+  }
+  summary { padding-block:.62em; min-height:44px; color:var(--fc-cpu); }
+  details[open] { padding-block-end:.1em; }
+  details[open] summary { margin-block-end:.3em; }
+  #architecture {
+    margin-block:1.5em;
+    img { display:block; width:100%; height:auto; cursor:zoom-in; }
+    figcaption { margin-top:.65em; font-size:var(--step--1); color:var(--prose-foreground); }
+    .fc-lanes { display:none; }
+  }
+  @media (max-width: 39rem) {
+    table { display:block; overflow:visible; }
+    table thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+    table tbody, table tr, table td { display:block; }
+    table td { padding:.16em 0; }
+    table td:first-child { color:var(--foreground); font-weight:550; }
+    table tr { padding-block:.5em; }
+    table tbody tr:first-child { border-top:1px solid var(--border); }
+    table tbody tr:last-child { border-bottom:1px solid var(--border); }
+    #architecture {
+      > a { display:none; }
+      .fc-lanes { display:grid; gap:1em; }
+      section { --lane:var(--fc-cpu); border-inline-start:3px solid var(--lane); padding-inline-start:1em; }
+      section + section { --lane:var(--fc-io); }
+      strong, small { display:block; color:var(--lane); }
+      strong { font-weight:600; margin-bottom:.25em; }
+      small { font-size:var(--step--1); line-height:1.95; }
+    }
+  }
+
+  .fc-flow {
+    --mark:var(--fc-cpu);
+    --ink:color-mix(in srgb,var(--foreground) 60%,var(--background));
+    --rule:color-mix(in srgb,var(--foreground) 30%,var(--background));
+    --side:color-mix(in srgb,var(--foreground) 8%,var(--background));
+    --wash:color-mix(in srgb,var(--mark) 16%,var(--background));
+    &[data-route="io"] { --mark:var(--fc-io); }
+    border-block:1px solid var(--border);
+    padding-block:1em;
+    margin-block:1.5em;
+    line-height:1.6;
+    .fc-controls {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      font-size:var(--step--1);
+      font-variant-numeric:tabular-nums;
+      gap:.35rem;
+    }
+    button {
+      cursor:pointer;
+      min-height:44px;
+      min-width:5.9em;
+      background:transparent;
+      color:var(--foreground);
+      border:1px solid var(--border);
+      border-radius:var(--radius-md);
+      &:last-child { background:var(--primary); color:var(--primary-foreground); }
+      &:disabled { opacity:.45; cursor:default; }
+    }
+    .fc-step > strong { display:block; margin-top:1em; }
+    .fc-step > strong small { color:var(--mark); margin-right:.9em; }
+    .fc-route {
+      display:grid;
+      grid-template-columns:1fr 7% 1fr 7% 1fr;
+      gap:.2em;
+      font-size:var(--step--1);
+      margin-block:1.25em;
+      text-align:center;
+    }
+    .fc-node { align-self:start; }
+    .fc-node small { display:block; font-size:.95em; color:var(--prose-foreground); }
+    .fc-arrow { color:var(--mark); font-size:1.5em; align-self:center; margin-top:-2.5em; }
+    svg { display:block; width:100%; height:auto; margin-bottom:.65em; }
+    svg * { stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+    .fc-bind { stroke:var(--ink); stroke-width:1; fill:var(--background); }
+    .fc-fill { stroke:var(--ink); stroke-width:1; fill:var(--side); }
+    .fc-rule { stroke:var(--rule); stroke-width:1.2; fill:none; }
+    .fc-pick { stroke:var(--mark); stroke-width:1.25; fill:var(--wash); }
+    .fc-strong { stroke:var(--mark); stroke-width:2; fill:none; }
+    p { margin:0; min-height:3.2em; }
+    @media (max-width:39rem) {
+      /* Keep the fixed back-to-top button clear of the step explanation. */
+      .fc-step p { padding-inline-end:3rem; }
+      .fc-route { display:block; text-align:left; }
+      .fc-node { display:grid; align-items:center; grid-template-columns:35% 1fr; gap:5%; }
+      svg { margin:0; max-height:5.3rem; }
+      .fc-arrow { display:block; width:35%; text-align:center; margin:0; transform:rotate(90deg); line-height:1.15; }
+    }
+  }
+}
