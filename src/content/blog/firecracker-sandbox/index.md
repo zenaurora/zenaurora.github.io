@@ -16,7 +16,9 @@ tags:
 <nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="/blog/firecracker-snapshot/">第十一课</a>
   <a href="#map">全图</a>
+  <a href="#trace">跟一轮请求</a>
   <a href="#lab">丢一次回信</a>
+  <a href="#crash">中断提交</a>
   <a href="#review">自测</a>
   <a href="/blog/firecracker-start/#roadmap">课程表</a>
 </nav>
@@ -124,6 +126,43 @@ Agent 把这五个字母发回去，等宿主回一句「收到了」。连接�
 
 宿主从自己建立的连接查出实例和轮次，再与消息比对。一个客体在消息里填上别人的任务号，不会就此取得提交资格。即使版本、格式全对，也只能说明收到了合乎约定的数据。要证明它真的读过文件，还得另做验证。
 
+<div id="trace"></div>
+
+## 给 J7 开三个窗口，同时盯住它们
+
+宿主刚发完 `RUN`。第一个窗口能看见 `GET /`，第二个窗口追踪 vsock，第三个窗口看块设备。让客体只读一行，先假定缓存未命中，工作盘用默认的单队列同步引擎，传输选 MMIO。把三个窗口里接下来可能出现的动作按顺序排一遍。
+
+| 断点 | 到这里，有什么东西换了人保管？ |
+| --- | --- |
+| [vsock 的 process_rx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L170-L223) | 宿主流里的任务字节进入客体给的缓冲区。驱动看到完成进度后才能收走，Agent 还得读完一整行 |
+| [磁盘的 process_queue_event](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L113-L139) | 客体内核解析了路径，驱动交出一条读请求。第六课的 `ioeventfd` 叫醒 VMM 线程，队列里已经只剩扇区、地址等信息 |
+| [同步引擎的 read](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/io/sync_io.rs#L169-L189) | VMM 线程请宿主内核把镜像里的字节读进客体内存。完成环还没发布 |
+| [块设备发布 used.idx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L181-L204) | 驱动可以取回数据。由客体内核满足文件读取，Agent 找到换行符，再编码 `RESULT` |
+| [vsock 的 process_tx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L229-L259) | 结果往宿主走。哪怕链已归还，仍可能有字节在第九课的 `tx_buf` 里 |
+| 宿主调度程序读完一行 | 现在手里有一个候选结果。数据库里仍然可以是空的 |
+
+刻意没有把 `GET /` 塞进这张表。它可以在读盘前来，也可以在读盘中间来。把它放在第三行，假设这次同步读恰好要等 8 毫秒，刚过去 1 毫秒。管理请求已经进了 API 线程，它能马上回答 `Running` 吗？
+
+### 第一课的谜题，还有另一半答案
+
+[解析器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/request/instance_info.rs#L9-L12)把 `GET /` 翻成 `GetVmInstanceInfo`。[API 线程](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/mod.rs#L174-L179)发消息、写 eventfd，接着停在 `recv()`。能回答这条消息的[运行期控制器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L845-L847)，此刻和磁盘后端共用同一条 VMM 线程。只算这一次调用的等待，它就还要等大约 7 毫秒。这个数是按题设算的，没算调度和其他事件的耗时。
+
+第一课里，**暂停的虚机能回答查询**。现在，**运行的虚机也可能迟迟不回答查询**。两者都能从 [ApiServerAdapter::run_microvm](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L68-L107) 里那个 `if paused` 读出来。
+
+- 暂停时，线程进入 [wait_for_request](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L126-L136)，专门收管理消息，顺手读走这次配套的 eventfd 通知。
+- 运行时，线程先跑 `event_manager.run()`。走到 [API 的事件回调](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L138-L157)，它把消息放在 `self.request`。等事件循环这次调用返回，外面再用 `.take()` 拿走，交给 `handle_request`。
+
+<details>
+<summary>都是同一条线程，为什么还要给请求留一个 Option？</summary>
+
+看[提交 7fda54626](https://github.com/firecracker-microvm/firecracker/commit/7fda546268ec103b3e8e01f5615d6cc1cd758e7a)。以前回调里直接处理请求。后来有些请求自己也要改事件管理器，可 `run` 还借着它。把请求先留下来，等这次可变借用结束，再把 `&mut EventManager` 交给[真正的处理函数](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L111-L124)。多出来的这个槽，解决的是谁在什么时候能改同一个对象的问题。
+
+回到刚才那 8 毫秒。只改第七课的 `num_queues`，显式写 1。同步读的等待移到专用工作线程，VMM 线程就有机会先处理查询。Agent 依旧要等读盘。再让它读一次，假设客体页缓存命中，这张表中间三行都可以划掉，两端的 vsock 和最后的登记仍然要做。
+
+</details>
+
+站在第一个窗口，`Running` 既可能对应还没开始读文件的机器，也可能对应已经在等确认的机器。现在可以关掉这个窗口，去查 J7 自己的那一行了。
+
 ## 超时和结果，谁先改掉那一行？
 
 回到开头。假设调度程序重启后，收到一条迟到的 `RESULT`。同时，定时器也醒了，打算把任务发给第二台机器。先查一下数据库，有结果就返回，没有就重试，行不行？
@@ -195,7 +234,7 @@ WHERE job_id = ? AND attempt = ?
 python3 sandbox-job.py
 ```
 
-程序只用 [Python 标准库](https://docs.python.org/3/library/sqlite3.html)，在临时目录建两个数据库，每处理一次消息都重新连接。它会验证以上两种顺序，再模拟一轮回收迟迟没成功的情形。没有启动虚机。看输出时先看圆括号里的轮次和答案，再看方括号里的资源。
+程序只用 [Python 标准库](https://docs.python.org/3/library/sqlite3.html)，在临时目录里为每组实验单独建库，每处理一次消息都重新连接。它没有启动虚机。前三行验证以上两种顺序，再模拟一轮回收迟迟没成功的情形。先看圆括号里的轮次和答案，再看方括号里的资源。
 
 ```text
 确认丢失 ((1, 'build'), ['pending'])
@@ -205,13 +244,57 @@ python3 sandbox-job.py
 
 试着删掉第一段 SQL 的 `attempt` 条件和对应的参数，再跑一遍。第二个例子里那条迟到的消息，会抢在新机器前面填上空格。**任务号说明大家在做同一件事，轮次决定现在听谁的。**
 
-这个办法保证一份任务只登记一个结果。两台机器完全可能都读过文件。如果把读文件换成给别人发邮件，拒绝第一轮迟到的回执也收不回邮件。那就得让发送服务也能按稳定的业务标识去重，或者把结果不明的操作交给人核查。不能直接沿用这里的自动重试策略。
+<div id="crash"></div>
+
+### 让写数据库的进程真的退出两次
+
+前面只丢了一句回复，调度程序还好好地跑着。刚才脚本的最后两行，才是开头那两份日志都解释得通的情形。翻到 [interrupt_worker](/static/firecracker/sandbox-job.py)，看两次退出的位置。
+
+```python
+with transaction(path) as db:
+    reply = record_result(db, "J7", 1, "v17", "build")
+    assert reply == "COMMITTED"
+    if before_commit:
+        os._exit(41)
+os._exit(42)
+```
+
+这里特意把一个容易误导人的值留在了断言里。`record_result` 已经算出将来应该回 `COMMITTED`。**连这句断言都通过了，为什么第一份数据库里还是空的？**
+
+`record_result` 改了两处，一处把答案填进 `jobs`，另一处让 `sandboxes` 里的第一轮进入 `pending`。这两笔还在同一个写事务里。第一个子进程用 [`os._exit`](https://docs.python.org/3/library/os.html#os._exit) 直接退出，来不及走出 `with`，连正常的异常清理都跳过。第二个子进程等到 `with` 外面才退出，这次 `COMMIT` 已经完成。两者都没有机会通知 Agent。
+
+父进程等到子进程退出，核对退出码，重新开库看两张表，**记录此时的状态以后**才执行第一轮的超时处理。我在本机运行得到下面两行。
+
+```text wrap
+提交前退出 ((1, None), ['active']) RETRY
+提交后退出 ((1, 'build'), ['pending']) NO_RETRY
+```
+
+仔细看第一行。`active` 是数据库里上一次登记的资源状态，不能据此推断虚机进程此刻还在运行。超时事务提交后，父进程再检查一次，第一轮变成 `pending`，第二轮变成 `active`。若只把结果表放进事务，把清理标记拖到发送确认以后，第二种退出就可能留下一份已完成的任务和一台没人负责回收的机器。
+
+这个实验验证本地 SQLite 在进程退出时的[事务原子性](https://www.sqlite.org/atomiccommit.html)，没有模拟宿主掉电或磁盘故障。若写入者正忙，`BEGIN IMMEDIATE` 也[可能失败](https://www.sqlite.org/lang_transaction.html)。此时连决定都没做出来，应当重新核对记录、在预算内重试登记。把数据库忙解释成 Agent 执行失败，会重新引入开头那个问题。
+
+在这份模型里，一份任务只登记一个结果。两台机器完全可能都读过文件。如果把读文件换成给别人发邮件，拒绝第一轮迟到的回执也收不回邮件。那就得让发送服务也能按稳定的业务标识去重，或者把结果不明的操作交给人核查。不能直接沿用这里的自动重试策略。
+
+如果把结果送到另一个服务，任务表里明明只有一份 `build`，用户的通知栏里却出现了两条。[幂等与重试那篇选读](/blog/firecracker-idempotency/)把这次提交拆到两个 SQLite 文件里，让你能亲手重现这两条通知。
 
 ## 结果已经有了，为什么还不能删目录？
 
 在[第五课](/blog/firecracker-vcpu/)里，我们跟着一条线程进出 KVM。现在倒过来看，结束一台机器时谁去等这些线程？
 
-沿着 [Vmm::stop](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L792-L798) 读，里面最重要的动作只是记下退出码。等 [Vmm 被释放](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L912-L926)，还能看到它关停 vCPU、提交设备脏页。走出 VMM 的运行循环，外层还有[通知 API 线程退出并等它结束](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L282-L290)的代码。
+先限定一条正常走完 Rust 收尾代码的路径。假设一条 vCPU 线程已经走到 [Vcpu::exit](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L406-L425)。它写退出事件，向响应通道发 `Exited`。然后呢？第 420 行居然又在 `recv()`，只等一条 `Finish`。这里的 `Exited` 表示已经决定退出，这条宿主线程此刻仍然活着。
+
+[VMM 处理退出事件](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L956-L984)时检查响应通道，调用 [Vmm::stop](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L792-L798) 记下退出码。去上面刚读过的 [run_microvm 循环末尾](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L99-L109) 找这个字段的读者，就知道主循环在哪里结束。外层还会[通知 API 线程退出并等待它结束](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L282-L290)。
+
+那句 `Finish` 藏得更深。等最后一个持有者释放 [Vmm](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L912-L926)，它调用 [shutdown_vcpus](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L435-L445)。给所有句柄发完 `Finish` 以后，最后只剩一行。
+
+```rust
+handles.clear();
+```
+
+这里清空向量会逐个调用 [VcpuHandle::drop](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L678-L703)。它先把没收完的回信读掉，等发送端随线程退出而断开，最后才 `join`。为什么不直接等 `join`？[提交 a6e2026d8](https://github.com/firecracker-microvm/firecracker/commit/a6e2026d81ee1a13266cd11468ceabdef31f2957)解释了旧实现的问题。一条线程要是始终没有收到 `Finish`，回收就可能永远停在这里。这版给每次接收设了[一秒超时](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L39)，超时会触发 panic。它没有承诺一秒内整台机器就能清完。
+
+如果宿主强制结束了整个进程，不能指望这些析构代码都有机会执行。和前面让数据库子进程突然退出的实验一样，负责检查结果的人要活得更久。
 
 这几处都没提我们给 J7 准备的目录。[Jailer 文档](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/jailer.md#L291-L294)把清理留给了调用者。
 

@@ -17,6 +17,7 @@ tags:
   <a href="/blog/firecracker-vcpu/">第五课</a>
   <a href="#lab">试路径</a>
   <a href="#map">模块图</a>
+  <a href="#queue">接通队列</a>
   <a href="#history">读提交</a>
   <a href="#quiz">自测</a>
   <a href="/blog/firecracker-block/">第七课</a>
@@ -99,7 +100,22 @@ writel(0, base + 0x50);
   <figcaption>左边跟着正在执行客体指令的线程走。右边的匹配由宿主 KVM 完成，处理队列则交给另一个执行上下文。</figcaption>
 </figure>
 
-我们从图的两头各走一遍。先走左边，把第五课留空的总线补上。
+### 总线和事件循环各登记了一次，会有两块磁盘吗？
+
+看[安装设备的入口](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/device_manager/mod.rs#L297-L320)，传进来的 `device` 类型是 `Arc<Mutex<T>>`。拿一支笔，在今天的例子里把 `T` 换成块设备。到了 [MMIO 分支](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/device_manager/mmio.rs#L146-L170)，同一个变量名用到了两次。`let device = MmioTransport::new(…)` 右边传进去的是磁盘，左边接回来的是包着它的传输层。
+
+现在能读懂[登记时的两行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/device_manager/mmio.rs#L230-L240)了。把地址和错误处理略去，两处取对象的表达式分别是
+
+```rust wrap
+device.inner.clone()                                  // 给 MMIO 总线
+device.inner.lock().expect("Poisoned lock").device()  // 给事件循环
+```
+
+第一行把传输层交给总线。它认得寄存器偏移，还[记得驱动选中了哪条队列](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L52-L65)。第二行多走了一层。点开 [`.device()`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L88-L96)，里面只有 `self.device.clone()`。复制的是指向同一块磁盘的 `Arc`。
+
+所以，驱动通过总线配好队列，稍后事件循环处理请求时就能用上这份配置。要是两次登记各造了一块磁盘，右边收到通知，连左边填过的地址都找不到。至于磁盘能不能再把配好的队列交给别的线程，[第九课会把三种设备的实现放在一起看](/blog/firecracker-vsock/#trait)。
+
+先走图的左边，把第五课留空的总线补上。
 
 ### 读魔数，谁负责填那四个字节？
 
@@ -127,7 +143,60 @@ KVM 把读请求交回给当前 vCPU 线程。[handle_kvm_exit](https://github.c
 
 </details>
 
-### 通知队列，为什么搜不到处理 0x50 的写分支？
+<div id="queue"></div>
+
+## 中间少读了几行，队列 0 在哪儿？
+
+先别写 `0x50`。回到开头那两行 C 代码中间。假设这台虚机有两块盘，它们都有队列 0。设备地址 D 能区分两块盘，队列号能选中其中一条队列。可第四课给了客体整整 4 GiB 内存，Firecracker 去哪个字节找第一个请求？
+
+在 [MmioTransport::write](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L306-L351) 里先搜 `0x80`。它往 `q.desc_table_address` 写低 32 位，紧跟着的 `0x84` 写高 32 位。这里的 `q` 是一份 [QueueConfig](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L202-L220)，三个地址字段用的都是第四课的 `GuestAddress`。驱动先在客体 RAM 里安排好地方，再通过寄存器把地址交出来。
+
+拿第四课的高段地址做一次纸上实验。下表假设双方已经谈妥特性，磁盘允许长度为 8 的队列。为了能手算，给三块区域各留一页。每次只写四个字节，表里把高低两笔写合在了一行。
+
+| 寄存器偏移 | 驱动写什么，设备记住什么 |
+| --- | --- |
+| `0x30`、`0x38` | 选中第 0 条队列，长度选 8。8 是表项数 |
+| `0x80`、`0x84` | 低位写 `0x00100000`，高位写 1。描述符表在 `0x100100000` |
+| `0x90`、`0x94` | 低位写 `0x00101000`，高位写 1。驱动在 `0x100101000` 的可用环交出链头 |
+| `0xa0`、`0xa4` | 低位写 `0x00102000`，高位写 1。设备往 `0x100102000` 的完成环交回结果 |
+| `0x44` | 写 1，表示这条队列准备好了 |
+
+如果你想在源码里找到「写完最后一个地址就开始读盘」，这里还差一笔。驱动要向 `0x70` 写设备状态。对着 [VALID_TRANSITIONS](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L163-L174) 和[各位的值](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/mod.rs#L37-L49)，把正常启动时的累计状态写下来。
+
+```text
+ 0   初始状态
+ 1   识别了设备       ACKNOWLEDGE
+ 3   有驱动接手       DRIVER
+11   确认特性组合     FEATURES_OK
+     └─ 在这里填上表
+15   驱动准备完毕     DRIVER_OK
+```
+
+先加 8 再加 4，顺序没有写反。`0x44` 管选中的这一条队列，`0x70` 管整台设备。看到最后一次合法转换，[传输层才把内存表和中断接口交给 activate](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L206-L232)。
+
+### 让同一笔写入迟到一步
+
+[块设备的 activate](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L951-L999) 遍历各条队列，只对已经 `ready` 的调用 [Queue::initialize](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L338-L377)。它先检查长度非零、没超过上限而且是 2 的幂。随后检查三块内存分别按 16、2、4 字节对齐，再按各自的总长度取出内存切片。描述符表和可用环给设备读，完成环给它写。
+
+现在把描述符表高位那笔 1 改在激活成功后才写，原先的高位是 0。切回[第四课的地图](/blog/firecracker-memory/#lab)，看看两个地址各自落在哪段 RAM。
+
+<div class="fc-lab" data-lab="queue-address" hidden></div>
+<noscript>在 FEATURES_OK 后、DRIVER_OK 前写高位 1，设备使用高段。等到设备激活成功才写，高位仍为 0，设备使用低段。</noscript>
+
+这里假设两段都足够大，地址合法，专门观察寄存器写入时机。[update_queue_field](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L116-L140) 要求已经置上 `FEATURES_OK`，且没有 `DRIVER_OK` 和 `FAILED`。迟到的写入进不了修改配置的闭包。设备继续读激活时就选定的那一页。这也解释了为什么不能只改配置里的数字。运行中的 [Queue](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L236-L262) 手里已经有根据旧地址解析好的切片了。
+
+<details>
+<summary>怎样写测试，证明那一笔没有改动设备？</summary>
+
+直接读回 `0x84` 验证不了，它是只写寄存器。[上游的测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L1303-L1389)用假设备激活一次，记下内部的 `QueueConfig`，尝试改写，再去比较里面的字段。换到真实客体观察，可以把「设备读哪张表」当作问题，用两份内容不同的有效测试数据来区分。
+
+还有个相反的例子。激活前写入 6，寄存器能收下这个长度，但 `initialize` 会返回 `InvalidSize(6)`。沿着错误回到 [set_device_status](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L211-L225)，设备状态被加上 `DEVICE_NEEDS_RESET`，传输层尝试触发配置变更中断。能写进去和能据此建立队列，是两次检查。
+
+</details>
+
+这下可以解释开头那行 `writel(0, …)` 为什么只用交出一个数字。设备已经知道去哪儿读表，驱动每次改变的是表里的内容。
+
+## 通知队列，为什么搜不到处理 0x50 的写分支？
 
 在 `transport/mmio.rs` 里搜 `0x50`，可能会怀疑自己找错了文件。顺着常量 [NOTIFY_REG_OFFSET](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/mod.rs#L51-L53) 找，才会回到[开机时登记设备的地方](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/device_manager/mmio.rs#L215-L225)。
 
@@ -153,6 +222,8 @@ vm.fd().register_ioevent(
 
 ### 数通知，还是数请求？
 
+这里容易混淆两个数。向队列 0 写三次 0，宿主晚一点来读，为什么读回的是一个 3？[先用 Linux 的 eventfd 做一个不用虚机的小实验。](/blog/firecracker-eventfd/)
+
 回到开头的计数器。把它从 `MmioWrite` 挪到设备端，能不能数准请求？
 
 [磁盘事件处理器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/event_handler.rs#L17-L26) 在运行期关注队列 0 的 eventfd。就绪后，[事件分派](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/event_handler.rs#L95-L102)找到 `process_queue_event()`，再把活交给[内联的 BlockWorker](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L686-L694)。
@@ -170,6 +241,16 @@ while let Some(head) = queue
 假设队列里已经排了三份普通请求，设备只收到一次通知。它可以连续取出三条描述符链。反过来，等它被叫醒时，队列也可能已经空了。处理函数被调用的次数、从队列取出请求的次数、最后成功完成的次数，都可以不同。
 
 所以我会先改掉监控图的标题。关心「队列被唤醒几次」，在事件处理处观察。关心「磁盘完成几份请求」，就要等结果写回完成队列，并且考虑错误状态。至于客体驱动究竟执行过几次通知写，最直接的观察点在驱动的 `vm_notify`。换了问题，计数的位置也跟着换。
+
+有一个时机比数错次数更麻烦。上面那个循环刚看到队列空了，驱动却以为设备还在忙，放下一笔请求就走了。留意方法名后半截的 `enable_notification`。[把驱动和设备的四个动作排一遍，看它怎样防止漏掉这笔请求。](/blog/firecracker-barriers/)
+
+### 磁盘也要叫醒客体，能把刚才的 eventfd 倒过来用吗？
+
+再看一次[登记代码的第 226 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/device_manager/mmio.rs#L215-L228)。循环里面，每条队列登记自己的 `queue_evt`。循环结束以后，设备还要登记另一个 `irq_evt`。沿 [register_irq](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L755-L777) 能走到 [KVM_IRQFD](https://docs.kernel.org/virt/kvm/api.html#kvm-irqfd)。这一次，写计数器的是 Firecracker，KVM 接到通知后按登记的中断线路向客体送中断。
+
+假设第七课的磁盘刚做完三笔读，决定通知一次。[块设备](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L181-L203)先把进度公布给驱动，再调 `trigger`。这套 MMIO 实现把 [`Queue(_)` 都归到 `Vring`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L409-L425)，[给中断状态按位或上 1，再写 irq_evt](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L470-L483)。驱动可以读 `0x60` 看原因，向 [`0x64` 写入要清除的位](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/transport/mmio.rs#L337-L345)。
+
+清掉这一位，刚才三笔读还能收回来吗？能。完成记录仍在 `0x100102000` 那块内存里。去程的一次通知容得下三份工作，回程的一位状态也容得下三份结果。
 
 <div id="history"></div>
 

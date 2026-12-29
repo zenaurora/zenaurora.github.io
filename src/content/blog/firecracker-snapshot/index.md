@@ -16,7 +16,9 @@ tags:
 <nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="/blog/firecracker-jailer/">第十课</a>
   <a href="#lab">换顺序</a>
+  <a href="#offset">找回一条链</a>
   <a href="#restore">恢复</a>
+  <a href="#dirty">脏页重试</a>
   <a href="#check">自测</a>
   <a href="/blog/firecracker-sandbox/">第十二课</a>
 </nav>
@@ -101,6 +103,61 @@ let transport_state =
 
 </details>
 
+<div id="offset"></div>
+
+## 4 GiB 的内存文件里，去哪儿找 7 号请求？
+
+把第六、七课的数字接回来。只用第四课的两段普通 RAM，不加热插拔或持久内存设备。完成环的 GPA 是 `0x100102000`，假设 7 号请求的结果写在第 0 格。现在有一份 4 GiB 的内存文件，能在里面找到那八个字节吗？
+
+如果直接去偏移 `0x100102000` 读，连文件末尾都越过了。问题出在第四课那块从 3 GiB 到 4 GiB 的 MMIO 预留区。对着 [dump](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/memory.rs#L1274-L1288) 里的两个迭代器读。外层走内存区域，内层走各区域的槽。这里两段 DRAM 都已接入，前一段写到哪里，后一段就从哪里接着写。
+
+```text
+低段在文件里占            0xc0000000
+高段内偏移
+  0x100102000 - 0x100000000 = 0x102000
+完成环起点                0xc0102000
+第 0 格起点               0xc0102004
+```
+
+最后加的 4，来自 [used 环开头的两个 u16](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L255-L262)。后面才是 [UsedElement](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L73-L84)，两个 `u32`。在本课的 x86_64 小端机器上，假定读满 4096 字节且状态写回成功，从第 0 格起读八字节，就该看到下面这组数。
+
+```text
+07 00 00 00   01 10 00 00
+   id = 7      len = 4097
+```
+
+可以只在纸上验算。若手边恰好有**按上面布局构造的**教学文件，也能用下面几行读。真实机器的三个环地址要从那台机器的队列配置取，不能照抄例子。
+
+```python
+import struct
+
+with open("mem", "rb") as memory:
+    memory.seek(0xc0102004)
+    print(struct.unpack("<II", memory.read(8)))
+```
+
+### 找到了这八个字节，还缺哪份进度？
+
+设想从快照里删掉设备状态，只留下这份内存。驱动公布的 `avail.idx` 还在。可设备上次已经取走了多少条链？上一个进程里的 `next_avail` 藏在 Rust 对象里，文件里的 `avail.idx` 回答不了这个问题。
+
+打开 [QueueState](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/persist.rs#L34-L86)，把它和第六课激活后的 [Queue](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L236-L275) 并排看。
+
+| 对象 | 在哪里找回来 |
+| --- | --- |
+| 环里的字节，包括刚才的 7 和 4097 | 在内存文件里，靠区域布局找到位置 |
+| 环的 GPA、长度、就绪位 | 状态文件里的 `QueueState` 保存了它们 |
+| 设备已取到哪儿、下一笔往哪儿填、攒了几笔待判断的完成 | 同一个结构里的 `next_avail`、`next_used`、`num_added`。最后一个在[第七课的通知公式](/blog/firecracker-block/#wrap)里用过 |
+| Firecracker 进程里访问环的内存切片 | [恢复函数](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/persist.rs#L89-L116)先写 `UNRESOLVED`。设备已激活且队列就绪时，用新进程的内存表重新 `initialize` |
+
+[映射文件的循环](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/memory.rs#L977-L992)让文件偏移每次增加上一段的长度，同时给各段装回各自的 GPA。于是新宿主进程里高段的虚拟起点可以从 B 变成 C。设备按原来的客体地址查这张新表，照样找到 `C + 0x102000`。连[块设备的队列 eventfd](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/persist.rs#L150-L172) 都是当场新建的。
+
+<details>
+<summary>上游把恢复前后的内存切片直接判等，难道 B 必须等于 C？</summary>
+
+看 [test_queue_persistence](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/persist.rs#L396-L428) 第 408 和 414 行。测试把同一份 `mem` 先借给旧队列，再交给恢复函数。它验证在这份映射上重新解析能找回原来的位置。想验证换了地址仍然能工作，可以保留第一份映射，另建一份布局相同的内存，复制环的字节，用新表恢复。再通过恢复后的队列写一格，检查只改了第二份内存。这个补充实验才有机会发现误用旧地址的实现。
+
+</details>
+
 <div id="restore"></div>
 
 ## 现在换一台宿主，带上什么？
@@ -179,6 +236,21 @@ let transport_state =
 
 接下来，给[第九课的 Agent](/blog/firecracker-vsock/)重新建立连接。客体里的监听套接字可以继续接受新连接，原有的 vsock 连接却不能接着用。[快照对连接的影响](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/snapshotting/snapshot-support.md#L54-L67) 如果断线时任务已经做完，只差一句确认，该重做吗？下一课专门处理这件事。
 
+### 都叫 resume，为什么有一次要先等客体回信？
+
+试着对比两次操作。甲暂停以后立刻继续，乙在中间多做了一次快照。两边都保留原进程，既没迁移也没换盘。乙的 vsock 连接为什么也得准备重连？
+
+第九课只用了 RX、TX 两条队列。打开 [vsock 的 prepare_save](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L488-L496)，沿着 [send_transport_reset_event](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L262-L299) 看第三条队列 `EVQ`。假定设备已经激活，事件缓冲可用，下面各步成功。
+
+1. 保存时，设备向事件队列写入 `TRANSPORT_RESET`，发布完成项，置 `pending_event_ack = true`，通知驱动。客体还停着，当然来不及回答。
+2. [持久化代码](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/persist.rs#L70-L124)把这个布尔值保存在前端状态里。后端只保存 Unix 路径和上次分配的本地端口，没把第九课那张活动连接表存下来。
+3. [恢复执行之前](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L527-L536)，VMM 先让设备 `kick`，再恢复 vCPU。[vsock 的实现](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L445-L485)发现还有确认没等到，会再次提醒客体看事件队列。其间即使新连接有数据，[process_rx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L170-L179) 也先不交付。
+4. 客体处理重置并补回事件缓冲，发来队列通知。[handle_evq_event](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/event_handler.rs#L94-L118)清掉标记，立刻去取之前积压的包。
+
+甲根本没有执行第一步。要是在每次 `resume` 时无条件把标记置上，甲就会一直等一份没人会发的确认。[普通暂停的测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L675-L697)守住了这一点。乙可以看[另一个测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/event_handler.rs#L393-L430)，同一条 RX 队列，在收到确认前后，`used.idx` 从 0 变成 1。
+
+第六课花了不少篇幅区分两个方向的通知。这里若把「再次提醒驱动」写成给设备自己的事件队列 `eventfd` 加一，就会走进第四步，等于自己替客体签了回执。
+
 ### 恢复已经返回，为什么内存文件还得留着？
 
 [guest_memory_from_file](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/persist.rs#L600-L614) 打开文件，再到 [snapshot_file](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/memory.rs#L1104-L1117)，你会看到 `MAP_PRIVATE`。
@@ -187,10 +259,11 @@ let transport_state =
 
 如果在宿主上原地改写这份文件，私有映射不提供一份可以依赖的历史副本。应当在恢复出来的机器使用期间保持它不变。这就把第三课的「握着文件」和第四课的「通过映射使用文件」接在了一起。
 
-[下载两份私有映射的实验](/static/firecracker/snapshot-pages.py)，保存后运行 `python3 snapshot-pages.py`。程序创建一个临时文件，把同一页映射两次，只修改其中一个映射。预测另一份映射和原文件分别会读到什么。这个小程序只验证写时复制，不需要 KVM。
+[下载两份私有映射的实验](/static/firecracker/snapshot-pages.py)，保存后运行 `python3 snapshot-pages.py`。程序创建一个临时文件，把同一页映射两次，只修改其中一个映射。预测另一份映射和原文件分别会读到什么。这个小程序只验证写时复制，不需要 KVM。把两份映射放进两个进程，问题还能再往下问一步。[两个进程的 RSS 都没动，宿主怎么多用了一页内存？](/blog/firecracker-cow/)
 
-<details>
-<summary>如果只存改过的页，能省掉哪些写入？</summary>
+<div id="dirty"></div>
+
+## 差分快照写到一半失败了，下次还记得哪页改过吗？
 
 差分快照要有配套的基线。通常要先把各次内存差分按顺序合并，状态文件则选目标时刻对应的那一份。[差分快照的合并规则](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/snapshotting/snapshot-support.md#L236-L269)
 
@@ -200,7 +273,21 @@ let transport_state =
 
 [回归测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/persist.rs#L1024-L1059) 特意先让完整快照失败一次。这时差分快照依然不被允许。直到完整快照真正成功，才有了可信的新基线。今天的状态依赖昨天有没有发生过一件事，单看当前装了哪些设备，信息就少了一位。
 
-</details>
+### 先清零还是写完再清零？
+
+现在限定在启用了脏页跟踪的普通内存上。[take_dirty_bitmap](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L615-L632)先取走 Firecracker 自己记的位图，再把 KVM 各槽的脏页日志合进来。位图里每一位表示对应页面需要保存。把这批标记取走以后，新发生的写入可以再留下新标记。
+
+为什么不等到文件写成功再统一清零？[上游测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L1043-L1089)给写文件的函数加了一点小动作，构造出下面的顺序。
+
+- 先把一个字节改成 1，让这页变脏。开始保存，取走这批标记。
+- [测试用的文件对象](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L956-L976)先把收到的内容写入文件，随即把内存里同一位置改成 2。
+- 本轮保存成功。现在内存里的 2 还得留给下一轮保存。测试立即再做一次差分，去文件里读那个字节，要求得到 2。
+
+如果结尾统一清零，第二次写留下的标记就一起没了。那先取走标记，万一文件写失败呢？
+
+去 [snapshot_memory_to_file](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L719-L753) 搜 `put_back`。写入、`flush`，以及按配置执行的 `sync_all`，三个出口都接了 `.inspect_err(put_back)?`。遇到错误，把刚取走的脏页重新标上，再把错误交给调用者。[测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L1002-L1041)对完整和差分两种快照各试了三个失败位置。连前面读取 KVM 日志出错，[也有对应的归还路径](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L621-L630)。
+
+这次补回去的是「下次还要保存哪些页」这份记录。写到一半的文件仍然可能只有半份有效内容。拿着这个区别，再来判断下面的第一题。
 
 <div id="check"></div>
 

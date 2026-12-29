@@ -1,9 +1,12 @@
 """Firecracker 第十二课。只测试宿主的结果登记和待清理清单。
 
 python3 sandbox-job.py
-只用标准库，临时目录退出即清理。没有启动虚机，也没有执行客体命令。
+只用标准库。故障实验只让自己启动的子进程退出，父进程检查并清理临时目录。
+没有启动虚机，也没有执行客体命令。
 """
 from contextlib import closing, contextmanager
+from multiprocessing import get_context
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -44,23 +47,27 @@ def retire(db, job, attempt):
                   WHERE job_id=? AND attempt=? AND state='active'""", (job, attempt))
 
 
-def submit(path, job, attempt, version, result):
+def record_result(db, job, attempt, version, result):
     # 假设上层已将连接绑定到任务和尝试、核对版本、校验输出格式及长度。
     if not isinstance(result, str):
         raise ValueError("需要文本结果")
+    changed = db.execute("""
+        UPDATE jobs SET result=?
+        WHERE job_id=? AND attempt=? AND version=? AND result IS NULL
+    """, (result, job, attempt, version)).rowcount
+    if changed:
+        retire(db, job, attempt)
+        return "COMMITTED"
+    row = db.execute("""SELECT attempt, version, result FROM jobs
+                        WHERE job_id=?""", (job,)).fetchone()
+    if row is None or row[:2] != (attempt, version):
+        return "STALE"
+    return "COMMITTED" if row[2] == result else "CONFLICT"
+
+
+def submit(path, job, attempt, version, result):
     with transaction(path) as db:
-        changed = db.execute("""
-            UPDATE jobs SET result=?
-            WHERE job_id=? AND attempt=? AND version=? AND result IS NULL
-        """, (result, job, attempt, version)).rowcount
-        if changed:
-            retire(db, job, attempt)
-            return "COMMITTED"
-        row = db.execute("""SELECT attempt, version, result FROM jobs
-                            WHERE job_id=?""", (job,)).fetchone()
-        if row is None or row[:2] != (attempt, version):
-            return "STALE"
-        return "COMMITTED" if row[2] == result else "CONFLICT"
+        return record_result(db, job, attempt, version, result)
 
 
 def timeout(path, job, attempt):
@@ -89,6 +96,42 @@ def state(path):
         resources = db.execute("""SELECT state FROM sandboxes WHERE job_id='J7'
                                   ORDER BY attempt""")
         return job, [row[0] for row in resources]
+
+
+def interrupt_worker(path, before_commit):
+    # 两次都在产生回信之前退出。仅在子进程中运行。
+    with transaction(path) as db:
+        reply = record_result(db, "J7", 1, "v17", "build")
+        assert reply == "COMMITTED"
+        if before_commit:
+            os._exit(41)  # 跳过上下文管理器的 COMMIT 和清理
+    os._exit(42)  # 已退出 with，事务已提交
+
+
+def demo_interruptions(root):
+    context = get_context("spawn")
+    for before_commit in (True, False):
+        label = "提交前退出" if before_commit else "提交后退出"
+        path = root / (label + ".sqlite")
+        seed(path)
+        child = context.Process(target=interrupt_worker, args=(path, before_commit))
+        child.start()
+        child.join()
+        assert child.exitcode == (41 if before_commit else 42), child.exitcode
+        child.close()
+
+        recovered = state(path)
+        decision = timeout(path, "J7", 1)
+        if before_commit:
+            assert recovered == ((1, None), ["active"])
+            assert decision == "RETRY"
+            assert state(path) == ((2, None), ["pending", "active"])
+        else:
+            assert recovered == ((1, "build"), ["pending"])
+            assert decision == "NO_RETRY"
+            assert submit(path, "J7", 1, "v17", "build") == "COMMITTED"
+            assert state(path) == recovered
+        print(label, recovered, decision)
 
 
 def demo(root):
@@ -128,3 +171,4 @@ if __name__ == "__main__":
         raise RuntimeError("请使用普通 python3 运行，保留实验断言")
     with tempfile.TemporaryDirectory() as work:
         demo(Path(work))
+        demo_interruptions(Path(work))

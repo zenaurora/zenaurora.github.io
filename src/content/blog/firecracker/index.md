@@ -43,6 +43,8 @@ Firecracker 仓库里恰好有两个测试，分别检查这两件事。暂停�
 - [KVM｜两字节的程序怎样让虚拟 CPU 跑起来？](/blog/firecracker-kvm/)
 - [VirtIO｜读了 4096 字节，为什么完成记录里写着 4097？](/blog/firecracker-virtio/)
 
+后面读到页表、事件循环和快照时，还会遇到一些值得单独拆开的问题。比如两台虚机共用一份快照，改一个字节会多占多少内存？[按问题查全部概念选读](/blog/firecracker-start/#concepts)。
+
 ## 1. 把两台 Linux 分开画
 
 假设我们有一台 Linux 服务器。登录以后，启动一个名叫 `firecracker` 的程序。从这台服务器的角度看，你刚刚多了一个用户态进程。我们把这台服务器叫作**宿主机（host）**。

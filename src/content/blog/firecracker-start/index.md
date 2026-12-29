@@ -19,6 +19,7 @@ tags:
   <a href="#source">读源码</a>
   <a href="#notes">自测</a>
   <a href="#roadmap">课程表</a>
+  <a href="#concepts">概念选读</a>
   <a href="/blog/firecracker-boot-source/">第三课</a>
 </nav>
 
@@ -278,8 +279,27 @@ git grep -n -E \
 
 [工作区搬出虚机后，谁能覆盖 preview.png？](/blog/firecracker-workspace/) 用户删掉了台灯，旧任务却交回一张亮着灯的图。沿着 Firecracker 和 Bowl 的源码，试着给自己的 Agent 设计一条发布规则。
 
-### 三篇概念选读
+<div id="concepts"></div>
 
-[Linux VFS](/blog/firecracker-vfs/)、[KVM](/blog/firecracker-kvm/) 和 [VirtIO](/blog/firecracker-virtio/) 是随用随查的三篇选读。第三课之前如果只想翻一篇，可以看看 VFS 里那个换了文件名的小实验。
+### 概念选读，换一个条件再答一遍
+
+每篇都能单独读。挑一道你觉得自己会的题，先把答案写下来，再去做文中的实验。读到最后，试试不翻回去，能不能解释改了一个条件以后，结果为什么会变。
+
+| 读到哪里 | 可以先试的题 | 关键词 |
+| --- | --- | --- |
+| 第一、三课 | [文件名没变，为什么两个程序各读到一个版本？](/blog/firecracker-vfs/) | Linux VFS |
+| 第一、五课 | [两字节的程序怎样让虚拟 CPU 跑起来？](/blog/firecracker-kvm/) | KVM |
+| 第一、七课 | [读了 4096 字节，为什么完成记录里写着 4097？](/blog/firecracker-virtio/) | VirtIO |
+| 第五课 | [客体查四级页表，宿主也查四级，一共查几次？](/blog/firecracker-paging/) | 两阶段地址翻译 |
+| 第六课 | [向 0 号队列写了三次 0，怎么读回一个 3？](/blog/firecracker-eventfd/) | eventfd |
+| 第六、七课 | [队列里有活，为什么两头都睡了？](/blog/firecracker-barriers/) | 内存屏障 |
+| 第七课 | [提交队列和完成队列都空了，为什么还塞不进第三笔读？](/blog/firecracker-io-uring/) | io_uring |
+| 第八、九课 | [管道里还剩一个字节，为什么等不到下一次可读？](/blog/firecracker-epoll/) | epoll |
+| 第八、九课 | [800 字节过不去，1001 字节反而能过？](/blog/firecracker-rate-limiter/) | 令牌桶与背压 |
+| 第十课 | [给虚机加一颗 vCPU，为什么更早用完了 CPU？](/blog/firecracker-cgroup/) | cgroup v2 |
+| 第十一课 | [从同一份快照开两台虚机，改一个字节会多占多少内存？](/blog/firecracker-cow/) | 写时复制 |
+| 第十二课 | [数据库里只有一个结果，为什么用户收到了两条通知？](/blog/firecracker-idempotency/) | 幂等与重试 |
+
+如果只想沿一条线往下读，我会从 [eventfd](/blog/firecracker-eventfd/) 开始。通知来了去哪里取请求？看完再读[内存屏障](/blog/firecracker-barriers/)，故意漏掉一次唤醒。最后读 [epoll](/blog/firecracker-epoll/)，把故障换成线程醒得太勤。
 
 [再开一次机](#lab) · [回第一课看架构图](/blog/firecracker/#architecture) · [全部课程](/tutor/)

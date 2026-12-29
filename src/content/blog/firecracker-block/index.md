@@ -16,6 +16,7 @@ tags:
 <nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="/blog/firecracker-mmio/">第六课</a>
   <a href="#map">两套队列</a>
+  <a href="#wrap">算环回绕</a>
   <a href="#lab">试一次</a>
   <a href="#history">读提交</a>
   <a href="#quiz">自测</a>
@@ -36,7 +37,7 @@ tags:
 
 假设文件数据没命中客体页缓存，文件系统已经找到要读的块。实际读一行可能引起元数据读取、预读，也可能根本不触发 I/O。这里挑出其中一条读请求，单独跟到底。
 
-沿用 [VirtIO 选读](/blog/firecracker-virtio/)的例子，驱动在客体里准备好三个描述符，从 **7 号**起。7 号指向读请求头，8 号指向可写的 4096 字节数据区，9 号指向一个可写的状态字节。驱动把链头 7 放入可用环，按需通知设备。
+第六课为了算地址，把队列长度选成了 8。这次把它调到 16，否则连下面的 8 号描述符都放不下。沿用 [VirtIO 选读](/blog/firecracker-virtio/)的例子，驱动在客体里准备好三个描述符，从 **7 号**起。7 号指向读请求头，8 号指向可写的 4096 字节数据区，9 号指向一个可写的状态字节。驱动把链头 7 放入可用环，按需通知设备。
 
 | 这次要记住的数 | 它回答的问题 |
 | --- | --- |
@@ -51,6 +52,29 @@ tags:
 这里有个很实用的阅读顺序。先看 [worker.rs 第 113–140 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L113-L140)，找到读一次事件、循环取链头的两行。再点进 [Request::parse](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/request.rs#L268-L358)，看 Rust 在哪里把通用的描述符链翻译成磁盘操作。
 
 比如，`Queue` 知道下一条链从 7 号开始，却没有足够的信息判断磁盘能不能读第 2048 扇区。`Request::parse` 多拿了一个参数 `num_disk_sectors`，于是能检查长度是不是 512 的倍数，结尾有没有跑出磁盘，还能检查数据区、状态区的写入方向。下一课的网卡也会用同一个 `Queue`，它不需要知道扇区是什么。
+
+### 7 号请求一定排在第 7 格吗？
+
+把第六课那张地址表抄过来。假设设备的 `next_avail = 31`，驱动刚把 `avail.idx` 从 31 推到了 32。先只看 [Queue::len](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L454-L457)，两数相减，恰好有一条新链。现在可以给调试器三个地址，沿着内存自己找出这条请求。
+
+| 地址 | 到这里找什么 |
+| --- | --- |
+| `0x100101022` | 可用环前四字节是 `flags` 和 `idx`。跳过它们，再加 `(31 % 16) × 2`，来到第 15 格。读出一个 `u16`，值是 7 |
+| `0x100100070` | 描述符表从 `0x100100000` 开始。每项 16 字节，第 7 项在表头加 `0x70` 的地方。读出 `addr`、`len`、`flags` 和 `next` |
+| 7 号描述符里的 `addr` | 这是驱动另选的客体物理地址。到这里才读到请求头，里面有扇区号 2048 |
+
+对应的两行代码藏在 [pop_unchecked](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L526-L542) 末尾。先从可用环读 `desc_index`，再拿它去描述符表构造一条链。`Option::inspect` 里的自增只在构造出 `Some` 时执行。后面的 8 和 9 由各自前一项的 [`next` 字段](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L60-L68) 指定，换成 3 和 5 一样可以工作。
+
+再把磁盘容量改成 2056 个扇区。[解析器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/request.rs#L322-L337)算出 `2048 + (4096 >> 9) = 2056`，比较用的是 `>`。最后一个读到的扇区明明是 2055，为什么拿 2056 比？因为算出来的是读完以后的第一个位置，恰好允许等于容量。到了[实际发起读取的地方](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/request.rs#L422-L449)，方向反过来了，`2048 << 9` 把起始扇区换回文件中的字节偏移。
+
+<details>
+<summary>源码里找不到刚才的 % 16，它去哪里了？</summary>
+
+[ring_index](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L314-L322) 用 `index & (size - 1)`。长度为 16，只取低四位。这里依赖第六课激活时对长度做的检查。假设允许长度为 6，`6 % 6` 得到 0，`6 & 5` 却得到 4。
+
+[提交 3a76e3ff9](https://github.com/firecracker-microvm/firecracker/commit/3a76e3ff9f90e063bb45a577a213f2d1ba2f6345)还解释了为什么先转 `usize`。作者测的那版 x86 机器码里，直接用 `u16` 做掩码运算反而让读取变宽，与刚刚写入的 16 位范围部分重叠。换成现在的写法，编译器保留了 16 位读取。这个观察得连同编译结果一起读。
+
+</details>
 
 <div id="map"></div>
 
@@ -127,13 +151,61 @@ pub struct PendingRequest {
 
 现在纸上有两个编号了。一个帮宿主找回 Rust 对象，另一个帮客体找回描述符链。取出 12 的完成项，就处理 12，完全可以让 7 继续等。
 
+在 `12` 完成前打断点，还有机会看到一个奇怪的现象。两端队列都是空的，`push` 却返回 `FullCQueue`。[io_uring 选读里把这两笔读放在一张表里，试试什么时候才能接第三笔。](/blog/firecracker-io-uring/)
+
 ### 在断点上再往下走几行
 
 [第 234 行之后](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L233-L266)，worker 取回挂起的请求，调用 `pending.finish(...)`，写好状态字节。假设这次完整读到 4096 字节，状态也写成功了，接下来要交给客体的完成项是 `id = 7, len = 4097`。
 
 有意思的是，[add_used](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L596-L601) 只写入完成项、推进设备自己记的进度。等这一批处理完了，[advance_used_ring_idx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L576-L588) 才在一道释放栅栏后更新客体能读到的 `used.idx`。驱动按这个索引取回完成项，检查状态，上层才能继续用数据。是否还需要触发中断，要再问一次 [prepare_kick](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L664-L680)。
 
+这道释放栅栏约束的是先填记录，再发布索引。队列空了准备睡眠时，还有一道 `SeqCst` 栅栏，位置在一次写和一次读之间。[把这两处屏障放在一起读，找出它们各自要防的故障。](/blog/firecracker-barriers/)
+
 断点上的 `Ok(4096)` 终于有了准确的含义。宿主完成了读盘。客体还在等 Firecracker 把属于它的那条记录发布出来。
+
+<div id="wrap"></div>
+
+## 进度从 65535 变成 1，少了多少份结果？
+
+把刚才的 12 和 7 放到同一批完成项里，仍然让 12 先回来。这次假设队列已经跑了很久，开始时 `next_used` 和客体内存里的 `used.idx` 都等于 65535。这是两个不同的存储位置，调试器里请同时盯住它们。
+
+| worker 刚做完的事 | 此刻去看两处进度 |
+| --- | --- |
+| `add_used(12, 4097)` 写第 15 格 | 内部 `next_used = 0`，客体仍读到 65535 |
+| `add_used(7, 4097)` 写第 0 格 | 内部 `next_used = 1`，客体仍读到 65535 |
+| `advance_used_ring_idx()` | 两边都变成 1。驱动从旧进度数到新进度，取回两条 |
+
+纸上有两种绕回开头的计数。选哪一格，按环的容量 16 算。交了多少笔，用 [`Wrapping<u16>`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L567-L588) 按 65536 算。否则环刚好写完一圈，光看槽位会误以为一笔都没交。
+
+只让一个线程做这件事，按表里的顺序赋值就够了。现实中 vCPU 可能正在另一颗物理核心上轮询。哪怕这次完全不发中断，驱动一旦按协议读到了新索引，也得能读到对应的新记录。于是发布索引之前有 `Release` 栅栏。反方向看，Firecracker 在可用环看到新进度后，[先做 `Acquire` 再读链头](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L526-L539)。这两行分属相反的数据流，各自要和客体驱动在同一方向上的操作配合。
+
+### 多打一行日志，中断怎么没了？
+
+假设协商了 `EVENT_IDX`，驱动把 `used_event` 设成 0。它希望设备交出序号 0 那一项时通知自己。点开 [prepare_kick 的最后七行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L657-L680)，先看判断式。
+
+```rust
+new - used_event - Wrapping(1) < new - old
+```
+
+右边是这一批新增的数量，等于 2。左边从最后一项的序号 `new - 1` 往回数，到目标序号有多远？目标为 0，距离 0。目标为 65535，距离 1。这两种都落在本批里。把目标换成 1，距离绕成 65535，下一批再说。
+
+假如你想确认这次会不会通知，在原来的 `if queue.prepare_kick()` 之前加一行日志，里面也调用了一次 `queue.prepare_kick()`。会怎样？
+
+<details>
+<summary>先猜第二次返回值，再跑 Rust 实验</summary>
+
+第一次返回 `true`，顺手把 `num_added` 清零。第二次没有新增记录，右边变成 0，返回 `false`。两条结果都还在，原本要触发的中断却被这行日志吃掉了。要观察它，保存一次调用的布尔值，让日志和分支共用。
+
+[下载 used-ring.rs](/static/firecracker/used-ring.rs)。只用 Rust 标准库，在保存文件的目录执行下面两行。
+
+```sh
+rustc --edition 2021 used-ring.rs -o used-ring
+./used-ring
+```
+
+程序依次把目标设成 65534、65535、0、1，每次从同一批已发布的记录重新开始。第一次判断依次得到 `false、true、true、false`，紧接着的第二次都得到 `false`。这是单线程算术实验，只验证槽位、两份索引和通知判定。想看真实队列怎样切换通知抑制，去读 [test_needs_kick](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/queue.rs#L1670-L1716)。关闭抑制时，第 667 行会直接返回真。
+
+</details>
 
 <div id="lab"></div>
 
@@ -141,7 +213,7 @@ pub struct PendingRequest {
 
 仍然只盯着链头 7。请求合法，限流额度充足，磁盘本身也没故障。这回观察的时刻选在 worker 刚处理完这一轮可用环，尚未处理异步完成事件。把更早的一批请求插到它前面，恰好占满提交队列，猜猜客体会收到一个什么样的错误。
 
-先把实验条件说清楚。常规块设备队列只有 [256 个描述符](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/mod.rs#L34-L38)，128 条各用两段的刷盘请求就把它占满了，根本塞不下我们这条三段的读请求。这里借用[上游测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L2305-L2328)的做法，把描述符表放大到 512 项，再假设完成队列还有空间。这样才能单独看清提交队列满了会怎样。
+先把实验条件说清楚。这次从前面用来算地址的 16 项换回常规配置。块设备队列最多有 [256 个描述符](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/mod.rs#L34-L38)，128 条各用两段的刷盘请求就把它占满了，根本塞不下我们这条三段的读请求。这里借用[上游测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L2305-L2328)的做法，把描述符表放大到 512 项，再假设完成队列还有空间。这样才能单独看清提交队列满了会怎样。
 
 <div class="fc-lab" data-lab="block" hidden></div>
 

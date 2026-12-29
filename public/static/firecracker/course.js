@@ -19,6 +19,7 @@ mountLabs({
       [
         ["AL", "0xa5"],
         ["BX", "0"],
+        ["读指令起点", "0x1008"],
         ["下一步", "完成这条读指令"],
       ],
       "Rust 已经给共享区填入 0。客体寄存器 AL 里还是旧值。",
@@ -29,6 +30,7 @@ mountLabs({
       [
         ["AL", "0"],
         ["BX", "0"],
+        ["自增指令起点", "0x100a"],
         ["下一步", "执行自增"],
       ],
       "再次进入 KVM，前一条读指令完成。immediate_exit 让这次执行停在自增之前。",
@@ -39,7 +41,8 @@ mountLabs({
       [
         ["AL", "0"],
         ["BX", "1"],
-        ["下一步", "完成 MMIO 写指令"],
+        ["写指令起点", "0x100b"],
+        ["下一步", "再次进入 KVM 收尾"],
       ],
       "自增已经执行，接着是 MMIO 写。两次返回 Handled，停下来的位置不同。",
     ],
@@ -75,6 +78,42 @@ mountLabs({
       "假设地址、长度与写入值都匹配登记条件。这次写入无须让 vCPU 线程返回 Rust。",
     ],
   ]),
+  "queue-address": {
+    fields: [
+      [
+        "when",
+        "什么时候写描述符表的高 32 位？",
+        [
+          ["early", "激活前"],
+          ["late", "激活后"],
+        ],
+      ],
+      [
+        "high",
+        "向 0x84 写入",
+        [
+          ["1", "1"],
+          ["0", "0"],
+        ],
+      ],
+    ],
+    describe({ when, high }) {
+      const accepted = when === "early"
+      const upper = accepted ? Number(high) : 0
+      const address = upper * 2 ** 32 + 0x100000
+      return [
+        upper ? "设备读高段" : "设备读低段",
+        [
+          ["写入时的状态", accepted ? "11，允许更新" : "15，保持原值"],
+          ["描述符表 GPA", `0x${address.toString(16)}`],
+          ["宿主虚拟地址", `${upper ? "B" : "A"} + 0x100000`],
+        ],
+        accepted
+          ? "激活时用这份配置查找内存区域，得到描述符表的切片。"
+          : "激活时高位为 0。此后即使向寄存器写 1，设备仍用原来的切片。",
+      ]
+    },
+  },
   block: {
     fields: [
       [
@@ -221,6 +260,53 @@ mountLabs({
       ]
     },
   },
+  "vsock-stream": {
+    fields: [
+      [
+        "cut",
+        "第一次读到哪里？",
+        [
+          ["inside", "到 OK 后的空格"],
+          ["extra", "到 RE"],
+          ["all", "两行全读到"],
+        ],
+      ],
+      [
+        "reads",
+        "观察时刻",
+        [
+          ["1", "第一次读完"],
+          ["2", "全部读完"],
+        ],
+      ],
+    ],
+    describe({ cut, reads }) {
+      const hello = "OK 1073741825\n"
+      const stream = hello + "READY\n"
+      const end = { inside: 3, extra: hello.length + 2, all: stream.length }[
+        cut
+      ]
+      const chunks = [stream.slice(0, end), stream.slice(end)].filter(Boolean)
+      let rest = ""
+      const lines = []
+      for (const chunk of chunks.slice(0, Number(reads))) {
+        const parts = (rest + chunk).split("\n")
+        rest = parts.pop()
+        lines.push(...parts)
+      }
+      return [
+        ["握手行还没收全", "已连接，等 READY", "可以派发任务"][lines.length],
+        [
+          ["第一次读到", JSON.stringify(chunks[0])],
+          ["完整行", lines.join(" · ") || "无"],
+          ["暂存字节", rest ? JSON.stringify(rest) : "无"],
+        ],
+        lines.length === 2
+          ? "收到应用层的 READY。下一步才发送任务。"
+          : "换到全部读完，观察未成行的字节怎样接上下一次读取。",
+      ]
+    },
+  },
   jailer: replay("这一项去哪里调？", [
     [
       "打开 /kernel 失败",
@@ -259,6 +345,46 @@ mountLabs({
       "进程启动环境和线程运行期间可以使用的系统调用分别由不同的代码负责。",
     ],
   ]),
+  "jailer-pid": {
+    fields: [
+      [
+        "daemon",
+        "--daemonize",
+        [
+          ["no", "关闭"],
+          ["yes", "开启"],
+        ],
+      ],
+      [
+        "namespace",
+        "--new-pid-ns",
+        [
+          ["no", "关闭"],
+          ["yes", "开启"],
+        ],
+      ],
+    ],
+    describe({ daemon, namespace }) {
+      const writer = daemon === "yes" ? "C" : "A"
+      const family = daemon === "yes" ? "A → B → C" : "A"
+      const child = namespace === "yes"
+      const target = child ? "D" : writer
+      return [
+        `${target} 执行 Firecracker`,
+        [
+          ["进程关系", child ? `${family} → D` : family],
+          ["写 PID 文件", `${writer} 写入 ${target} 的宿主 PID`],
+          [
+            "等待 A 退出",
+            target === "A" ? "等到 Firecracker 退出" : "只等到启动进程退出",
+          ],
+        ],
+        child
+          ? "D 在新的 PID 命名空间里看到自己是 1，写文件的父进程看到的是外层编号。"
+          : "写入自己当前的 PID 后，这个进程通过 exec 换成 Firecracker。",
+      ]
+    },
+  },
   snapshot: {
     fields: [
       [

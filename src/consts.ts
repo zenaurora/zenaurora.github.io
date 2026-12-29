@@ -111,6 +111,51 @@ export const TUTORS = [
     description: "反转一次磁盘请求，算出设备究竟给客体写回了多少字节。",
   },
   {
+    href: "/blog/firecracker-paging/",
+    label: "两阶段地址翻译",
+    description: "客体查四级页表，宿主也查四级，一共查几次？",
+  },
+  {
+    href: "/blog/firecracker-eventfd/",
+    label: "eventfd",
+    description: "向 0 号队列写了三次 0，怎么读回一个 3？",
+  },
+  {
+    href: "/blog/firecracker-barriers/",
+    label: "内存屏障",
+    description: "队列里有活，为什么两头都睡了？",
+  },
+  {
+    href: "/blog/firecracker-io-uring/",
+    label: "io_uring",
+    description: "提交队列和完成队列都空了，为什么还塞不进第三笔读？",
+  },
+  {
+    href: "/blog/firecracker-epoll/",
+    label: "epoll",
+    description: "管道里还剩一个字节，为什么等不到下一次可读？",
+  },
+  {
+    href: "/blog/firecracker-rate-limiter/",
+    label: "令牌桶与背压",
+    description: "800 字节过不去，1001 字节反而能过？",
+  },
+  {
+    href: "/blog/firecracker-cgroup/",
+    label: "cgroup v2",
+    description: "给虚机加一颗 vCPU，为什么更早用完了 CPU？",
+  },
+  {
+    href: "/blog/firecracker-cow/",
+    label: "写时复制",
+    description: "从同一份快照开两台虚机，改一个字节会多占多少内存？",
+  },
+  {
+    href: "/blog/firecracker-idempotency/",
+    label: "幂等与重试",
+    description: "数据库里只有一个结果，为什么用户收到了两条通知？",
+  },
+  {
     href: "/tutor/redis-io/",
     label: "Redis I/O",
     description: "从 I/O 多路复用到 Reactor 与 Proactor 的静态自学页。",

@@ -17,6 +17,7 @@ tags:
   <a href="/blog/firecracker-block/">第七课</a>
   <a href="#map">收包路径</a>
   <a href="#lab">试一次</a>
+  <a href="#tx">反向发包</a>
   <a href="#history">读提交</a>
   <a href="#quiz">自测</a>
   <a href="/blog/firecracker-vsock/">第九课</a>
@@ -74,7 +75,7 @@ tags:
 
 [这两个事件的处理函数](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/event_handler.rs#L99-L106)都要能重新开始收包。这个细节很容易漏掉。看[注册事件的地方](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/event_handler.rs#L20-L56)，TAP 多了个 `EDGE_TRIGGERED`，也就是边沿触发。按 [Linux 的 epoll 手册](https://man7.org/linux/man-pages/man7/epoll.7.html)，假如数据一直留在那里没读走，不能指望事件循环下一次还会提醒你同一件事。
 
-把两个消息按最倒霉的顺序排一次。TAP 先可读，客体却还没有给缓冲区。Firecracker 只好先回去。过了一会儿客体给了缓冲区，从此再也没有新包到来。如果此时只把新地址记下来就返回，落下的第一个包可能还得继续等。让补缓冲区的路径主动再试一次读，就补上了这处缺口。
+把两个消息按最倒霉的顺序排一次。TAP 先可读，客体却还没有给缓冲区。Firecracker 只好先回去。过了一会儿客体给了缓冲区，从此再也没有新包到来。如果此时只把新地址记下来就返回，落下的第一个包可能还得继续等。让补缓冲区的路径主动再试一次读，就补上了这处缺口。把包换成管道里的五个字节，这件事就能在 Linux 上重现。[只读走四个字节，看看 epoll 还会不会提醒你。](/blog/firecracker-epoll/)
 
 反过来，地方先腾出来，TAP 里还没有包，非阻塞读取会得到 `EAGAIN`。[process_rx 的循环](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L659-L696) 在这里停下，等 TAP 下次可读。
 
@@ -89,6 +90,22 @@ tags:
 原因很朴素。我们是看完结果才出的题，Firecracker 调用 `readv` 时还没看到结果。它得给自己支持的最大帧预留空间。
 
 沿着 [readv_from](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/iovec.rs#L386-L428) 看，Firecracker 把一串地址和长度交给宿主内核。一次 [readv](https://man7.org/linux/man-pages/man2/readv.2.html) 按顺序填这些地方。第一个 1536 写满，再往 12 号里写 464。这里省掉了先读到一整块临时内存、再拆开拷到客体的那一步。函数拿到返回值后，还能按同样的顺序标记刚刚被写过的内存，没用上的那些段就放着。
+
+<details>
+<summary>在自己的电脑上把第二段拿走，下次读能拿到剩下的 464 字节吗？</summary>
+
+[下载 frame-io.py](/static/firecracker/frame-io.py)，在 macOS 或 Linux 上用 `python3 frame-io.py` 运行。程序用一对本地 Unix 数据报套接字保留消息边界，无需创建 TAP。先把 2000 个 A 拆成三段，调用一次 `os.writev`，再单发一个 B。接收方用一次 `os.readv` 读取，随后再读一次。这是我在本机得到的结果。
+
+```text wrap
+(1536, 1536) 读到 2000 分布 [1536, 464] 下次读到 B
+(1536,) 读到 1536 分布 [1536] 下次读到 B
+```
+
+第一次运行，发端三段、收端两段，传过去的仍是一条数据报。第二次只给一段，剩下的 464 个 A 就丢了。再读拿到 B。要是把 B 也放在同一次 `writev` 的末尾，第一轮缓冲区够大，A 和 B 会一起交付。第二轮缓冲区太小，B 会连同放不下的 A 一起丢掉。两轮再读都得等到程序设的一秒超时。
+
+这个实验只观察分散读写和数据报截断，`num_buffers`、描述符链和限流都由下面的 Firecracker 源码来解释。下一课换成**字节流**，就不能拿这条消息边界做假设了。
+
+</details>
 
 ### 写到这里，先别把进度往前拨
 
@@ -134,6 +151,70 @@ used.idx    = 0
 
 测试只用了一条足够大的链，最后查到 `used.idx = 1`。换成我们纸上那两条，最后就该写 2。
 
+还有个值得单独试的边界。桶里剩 600 个字节的额度，800 字节要等，1001 字节竟然有机会先过。[把令牌桶的容量改一次，再和第九课的连接额度比一比。](/blog/firecracker-rate-limiter/)
+
+<div id="tx"></div>
+
+## 掉头走，发出去 1000 字节，为什么完成长度是 0？
+
+开头假设 Agent 已经发出了 HTTP 请求。现在倒回去看，请求中的一帧是怎样离开客体的？打开 [test_tx_complex_descriptor](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L2051-L2079)，先只看作者选的三个描述符。
+
+```text
+编号      3  →  5  →  11
+长度    100    50    850
+```
+
+故意跳过 4，也没把 6 接在 5 后面。若有人为了省一次访存，悄悄把「读 `next`」换成「编号加一」，连这一帧都拼不回来。把这三段和前面的 1536、464 放到同一张图里。
+
+<figure class="fc-source-map">
+  <div class="fc-query">
+    <span>客体发出一帧</span>
+    <small>TX · 3 → 5 → 11</small>
+    <span>一条链，三个只读段</span>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/iovec.rs#L120-L148">writev_to</a>
+    <span>写宿主 TAP</span>
+    <span aria-hidden="true">↓</span>
+    <small>used · (3, 0)</small>
+  </div>
+  <div class="fc-load">
+    <span>客体收到一帧</span>
+    <small>RX · 7 和 12</small>
+    <span>两条链，各一个可写段</span>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/iovec.rs#L386-L428">readv_from</a>
+    <span>读宿主 TAP</span>
+    <span aria-hidden="true">↓</span>
+    <small>used · (7, 1536)</small>
+    <small>used · (12, 464)</small>
+  </div>
+  <figcaption>左右各是一帧，大小可以不同。括号里写链头和设备写回这条链的字节数。数一数，几个 iovec、几条链、几笔完成记录？</figcaption>
+</figure>
+
+测试最后有一行 `th.txq.check_used_elem(0, 3, 0)`。第一个 0 是完成环里的位置，3 是链头。最后一个 0 和第七课的 4097 用同一条规则就能算出来。设备从这条链里**读走**了数据，往链里写回了零字节。连块设备最后要填的那个状态字节，这里都没有。
+
+### 写 TAP 失败了，还会还给驱动吗？
+
+紧挨着往下翻到 [test_tx_tap_failure](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L2094-L2116)。作者故意让写 TAP 失败。这次链头是 0。测试照样要求 `used.idx = 1`，还要能找到完成项 `(0, 0)`。要分清两个测试的成败，得离开完成环，找谁观察过那次宿主写入。
+
+跟着 [process_tx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L712-L788) 里的局部变量 `frame_consumed_by_mmds` 走。它接住了一个 `bool`。一见到 `false`，我差点把它读成「发送失败」。看完 [write_to_mmds_or_tap](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L533-L592) 的几个出口，才知道它问的是「帧交给了内置的实例元数据服务 MMDS 吗？」
+
+| 路径 | 回到外层时，怎样分辨结果 |
+| --- | --- |
+| TAP 写入成功 | 返回 `Ok(false)`，`tx_packets_count` 增加。成功测试还真的从另一端收了一帧，逐字节比较 |
+| TAP 写入失败 | 这里也返回 `Ok(false)`，这次增加的是 `tap_write_fails` |
+| MMDS 接走了帧 | 返回 `Ok(true)`，退回这帧的限流额度。若没有上次暂扣的 RX 帧，外层记下稍后再走一次接收路径 |
+
+第三行尤其有意思。MMDS 在这个进程里同步处理请求，可能当场就准备好了回包。它没有一张真实网卡替它制造 TAP 可读事件。于是 [TX 循环收尾](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L765-L788)时，先清掉发送缓冲的引用，发布 TX 进度，再按刚才记下的标志调用 `process_rx()`。回到本课开头那张图，给 `process_rx` 再画一条来自 TX 的箭头。[上游测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L2189-L2244)特地提前给 RX 放了一条可写链，最后分别查到 MMDS 收了一帧、回了一帧。
+
+所以排查「Agent 请求没有回音」，我会把问题拆得更细。TX 完成说明驱动可以回收链。宿主是否接到帧，去看 TAP 写入结果。远端服务有没有处理这次 HTTP 请求，还得用请求号到应用层查。
+
+### 同一台网卡，为什么只有一边能退回队列？
+
+把两边的额度都用光，比较 [TX 的第 747 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L739-L756) 和 [RX 的第 666 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L659-L696)。TX 已经能从客体描述符算出长度，先扣额度，再写 TAP。扣不下来时，它和第七课一样用 `undo_pop()`，原来的帧还好好地留在客体内存里。[发送限流测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L2378-L2414)又给了第二帧，第一次补充额度却只够发第一帧，正好能检查重试有没有越过队头。
+
+RX 刚好相反。知道实际长度的那一刻，帧已经从 TAP 消失了。把可用环的游标减一只能重新借到内存，没法让宿主把刚才那一帧再送一遍。开头那个看似多余的 `used_bytes`，就是留给下次重试用的。
+
 <div id="history"></div>
 
 ## 有 256 段内存，为什么只递给内核 43 段？
@@ -171,7 +252,15 @@ used.idx    = 0
 <details>
 <summary>按链头逐笔核对</summary>
 
-走到 4。前三条各留了一笔长度为零的记录，链头分别是 0、3、4。最后那条的链头是 5，只有它拿到了帧。把这组结果和刚才一帧占两条好链的例子放在一起看，就不容易把完成记录数当成包数了。
+走到 4。前三条各留了一笔长度为零的记录，链头分别是 0、3、4。最后那条的链头是 5，只有它拿到了帧。顺手再猜一次，帧头里的 `num_buffers` 是 4 还是 1？看 [`mark_used`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L147-L174) 里一起加一的两个数。
+
+```rust
+bytes_written -= used_bytes;
+self.used_descriptors += 1;
+used_heads += 1;
+```
+
+进这个函数时，`used_heads` 从 0 开始，只数装这帧的好链。`self.used_descriptors` 却早已在[处理坏链的分支](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L481-L491)加到了 3。最后写进帧头的是 **1**，交给 [`finish_frame`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L193-L197) 推进队列的是 **4**。
 
 </details>
 

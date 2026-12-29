@@ -15,6 +15,7 @@ tags:
 
 <nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="/blog/firecracker-vsock/">第九课</a>
+  <a href="#pid">追 PID</a>
   <a href="#root">找路径</a>
   <a href="#mount">读测试</a>
   <a href="#lab">分职责</a>
@@ -52,6 +53,65 @@ Err(JailerError::Exec(self.exec_command(chroot_exec_file)))
 再往前一行，Jailer 会先把 PID 记进文件。这个顺序很有意思。即使文件写成功了，接下来的 `exec` 仍可能失败。拿到 PID、能连管理 API、能把任务交给 Agent，分别要靠三次不同的观察。
 
 进程换了程序，已经生效的挂载视图、资源限制、所属的 cgroup 都还在。**让内核继续执行限制，启动程序就可以结束自己的工作。** 现在我们来找那两个套接字。
+
+<div id="pid"></div>
+
+## 等到 Jailer 退出，测到的是启动时间还是运行时间？
+
+给调度程序加一行统计。记下启动 Jailer 的时间，等这个子进程退出，再算两者之差。给 `alpha` 跑一个十分钟的任务。猜猜这个数字会不会超过十分钟。
+
+在刚才的普通分支里，假设启动顺利，调度程序直接等的那个子进程就是后来的 Firecracker。只要虚机一直运行，这次等待就没有结束。现在给同一条启动命令多加一个参数 `--new-pid-ns`。再看 [Env::run 末尾的 if](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L790-L796)，这次跳进了 [exec_into_new_pid_ns](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L358-L413)。
+
+把 `clone` 的返回值当成两张不同的纸，分别往下读。假定 Jailer 在宿主初始 PID 命名空间里是 8124，内核给新进程分了 8160。数字仅作示例。
+
+<figure class="fc-source-map">
+  <div class="fc-common">
+    <span>Jailer · 8124</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L391-L395">clone(CLONE_NEWPID)</a>
+  </div>
+  <div class="fc-query">
+    <span>父进程拿到 8160</span>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L405-L411">save_exec_file_pid</a>
+    <small>firecracker.pid ← 8160</small>
+    <span aria-hidden="true">↓</span>
+    <span>父进程退出</span>
+  </div>
+  <div class="fc-load">
+    <span>子进程拿到 0</span>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L396-L404">exec_command</a>
+    <span>宿主看到 8160</span>
+    <span>新命名空间里是 1</span>
+  </div>
+  <figcaption>图中只开了新 PID 命名空间。两列可能交错执行，左列没有等待右列报告 exec 成功。</figcaption>
+</figure>
+
+这里的 0 是系统调用给子进程的返回值。它自己在[新 PID 命名空间](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html)里是 1。客体 Linux 启动后也有一个 PID 1。前一个 1 由宿主内核分配，运行 Firecracker。后一个 1 由客体内核分配，可能运行 `systemd` 或镜像里的 `/init`。只看这一列数字，很容易把两套 Linux 又画到一起。
+
+所以父进程现在很快就能以 0 退出，十分钟的工作还没开始。甚至还可能出现这样的顺序，子进程已经进了 `exec_command`，父进程才发现写 PID 文件失败。读到这里可以回答一个实际问题了。调度程序收到启动错误，想原样再试一次，先查哪里？
+
+<details>
+<summary>给 alpha 留着上一次的 firecracker.pid，再执行一次</summary>
+
+只推演这个文件对代码的影响，假定前面的准备工作都能成功。[save_exec_file_pid](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L415-L433) 用 `create_new(true)`，同名文件已经存在时创建失败。普通分支先写文件再 `exec`，所以不会走到那次 `exec`。新命名空间分支写文件时，`clone` 已经成功了，父进程报错并不能告诉你子进程后来做了什么。
+
+调度程序应该查本轮启动记录和进程监管信息，核对有没有实际存活的实例。最好让不同尝试使用各自的实例目录。旧文件里的数字属于旧记录，不能据它给新进程下结论。
+
+</details>
+
+### 再加上后台运行，谁来写 PID 文件？
+
+[`--daemonize` 这一段](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/env.rs#L737-L788)在上面那个 `if` **之前**。第一次 `fork` 后，原进程退出，子进程调用 `setsid` 建立新会话。第二次 `fork` 后，刚成为会话首进程的子进程退出，孙进程继续工作，把标准输入、输出、错误都接到 `/dev/null`。[提交 da92bf6d4](https://github.com/firecracker-microvm/firecracker/commit/da92bf6d4afa678565dcf9df2e4e00d2fa273d96)解释了为什么要做两次。
+
+把最初启动的进程叫 A，两次 `fork` 依次产生 B、C。如果还指定了 `--new-pid-ns`，把 `clone` 产生的子进程叫 D。和[上游参数化测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/tests/integration_tests/security/test_jail.py#L748-L773)一样，把两个开关排列一次。假定各步都成功。
+
+<div class="fc-lab" data-lab="jailer-pid" hidden></div>
+<noscript>普通启动是 A 写 A，单开后台是 C 写 C，单开新 PID 命名空间是 A 写 D，两个都开是 C 写 D。写入的是父层看见的 PID。</noscript>
+
+注意四种情形里，只有最初那种能把「等待 A 退出」当成「等待 Firecracker 退出」。而且一个进程的寿命还可能跨过好几个任务。要测开机延迟，第二课的管理 API 和第九课的 `READY` 都比这个时间差更能说明问题。
+
+现在回到没开这两个选项的例子。
 
 <div id="root"></div>
 
@@ -135,11 +195,44 @@ Err(JailerError::Exec(self.exec_command(chroot_exec_file)))
 
 **两个 vCPU，也可以共用半个 CPU 的时间预算。** 假设宿主启用了相应控制器，调度程序明确[选择 cgroup v2](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/jailer.md#L39-L51)，把 `alpha` 放进专用组。这一版 Jailer 的参数默认值还是 v1。读 [setup_cgroup_conf](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/jailer/src/cgroup.rs#L476-L496) 会发现它把同一批配置遍历两遍，先写完所有控制值，再把进程加入组，免得入组时依赖的配置还没齐。
 
-假设普通公平调度下，组里的 [cpu.max](https://docs.kernel.org/admin-guide/cgroup-v2.html) 是 `50000 100000`，并且没有额外突发额度。每 100 毫秒一个周期，整组共用 50 毫秒 CPU 时间。理想情况下，两个 vCPU 线程在两颗核上同时忙 25 毫秒就能用完。实际还有同组的 VMM 等线程也要用这份预算。观察到客体有两颗 CPU，推不出宿主承诺了多少算力。
+假设普通公平调度下，组里的 [cpu.max](https://docs.kernel.org/admin-guide/cgroup-v2.html) 是 `50000 100000`，并且没有额外突发额度。每 100 毫秒一个周期，整组共用 50 毫秒 CPU 时间。理想情况下，两个 vCPU 线程在两颗核上同时忙 25 毫秒就能用完。实际还有同组的 VMM 等线程也要用这份预算。观察到客体有两颗 CPU，推不出宿主承诺了多少算力。要验证一次卡顿是否与这份预算有关，[去宿主上读两遍 cpu.stat，再沿 cgroup 路径往上走一级。](/blog/firecracker-cgroup/)
 
 **还有一件事得等 Jailer 消失以后再做。** 打开 [API 线程](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/mod.rs#L75-L83)、[vCPU 线程](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L217-L238)和 [VMM 事件循环前](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L267-L282)的代码，都能找到 `apply_filter`。Firecracker 知道各个线程接下来要做什么，可以在恰当的时刻[安装各自的 seccomp 过滤器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/seccomp.rs#L95-L138)。
 
 这里过滤的是宿主线程发给宿主内核的系统调用。客体 Agent 调用 `open` 时，先接手的是客体 Linux。若它需要读盘，沿着块设备请求走到宿主，后端线程涉及的宿主系统调用才会受相应过滤器约束。[Linux 的 seccomp 文档](https://docs.kernel.org/userspace-api/seccomp_filter.html)也专门提醒，系统调用过滤只能承担隔离工作的一部分。
+
+### 第七课多开一条磁盘线程，谁替它安装过滤器？
+
+把 `alpha` 和 `beta` 都配成同步读盘。`alpha` 省略 `num_queues`，`beta` 显式写 1。现在问一句，读 `plan.md` 时，宿主上的 `pread` 究竟由哪条线程发出？在两个实例里搜同一个过滤器名字，会漏掉其中一条路径。
+
+沿[冷启动组装代码](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L848-L867)走到 [Block::spawn_worker](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/device.rs#L120-L133)。我会在这个分支旁边停一下。
+
+```rust wrap
+Self::Virtio(b) if b.config.num_queues.is_some() => b
+    .spawn_worker(seccomp_filter.ok_or(BlockError::MissingSeccompFilter)?)
+    .map_err(BlockError::VirtioBackend),
+```
+
+它在意的是 `Option` 有没有值。`alpha` 的队列由 VMM 主线程处理，`beta` 得取出 `blk_worker` 对应的过滤程序，交给[创建工作线程的代码](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L816-L846)。在这个版本随附的 x86_64 musl 策略里，能分别找到 [VMM 的 pread64](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/resources/seccomp/x86_64-unknown-linux-musl.json#L1057-L1066) 和 [blk_worker 的 pread64](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/resources/seccomp/x86_64-unknown-linux-musl.json#L2107-L2117)。
+
+再看 [WorkerHandle::spawn](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L335-L357)，把线程闭包缩成三步。
+
+```rust wrap
+let event_manager = EventManager::new().expect("…");
+apply_filter(&seccomp_filter).expect("…");
+run_worker_loop(event_manager, control_evt, from_vmm, to_vmm);
+```
+
+为什么先建事件循环？第 348 行的注释给了个很具体的理由。这个工作线程运行期的过滤器不允许 `epoll_create1`，而创建事件管理器需要它。把前两步互换，连第一个磁盘请求都等不到。再看 [apply_filter](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/seccomp.rs#L95-L138)，对非空有效程序，它先设置 `PR_SET_NO_NEW_PRIVS`，再请内核给当前线程安装过滤器。
+
+如果你在设计另一种设备，想知道哪些初始化工作该放在过滤器之前，我会先列出工作线程一生中只做一次的操作，再列出每次处理来自客体的请求都要做的操作。这里已经创建好的 epoll 实例可以一直复用。到了运行期，线程仍要能用它等事件。
+
+<details>
+<summary>把 blk_worker 这一项从测试用的过滤器表里拿走，两块盘会一起报错吗？</summary>
+
+去看 [test_spawn_worker_filter](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/device.rs#L338-L353)。传入 `None`，内联那块能通过，使用独立线程的那块得到 `MissingSeccompFilter`。测试随后又传了一个 `Some`，里面是空向量。这两种输入在当前实现里也有区别，`apply_filter` 的第一处提前返回专门处理空程序。这条测试查的是配置分支，单凭它不能证明线程装上了有效策略。
+
+</details>
 
 ## 还差一个没写进 Jailer 的函数
 

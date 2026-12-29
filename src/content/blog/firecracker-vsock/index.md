@@ -18,6 +18,8 @@ tags:
   <a href="#route">查连接</a>
   <a href="#lab">换方向</a>
   <a href="#credit">算字节</a>
+  <a href="#epoll">追一次唤醒</a>
+  <a href="#trait">谁持有队列</a>
   <a href="#quiz">自测</a>
   <a href="/blog/firecracker-jailer/">第十课</a>
 </nav>
@@ -180,9 +182,80 @@ let max_len = std::cmp::min(
 
 答案是最多 600 字节。这两个数分别回答「这一包有多大地方」和「这一条连接的接收方还吃得下多少」。前者来自这次拿到的设备缓冲区，后者要靠对端报告的容量和转发进度来算。[可用额度的计算](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L675-L681)
 
+把 600 算出来。假定连接刚建立不久，还没发生计数回绕。`rx_cnt` 是这条连接累计送往客体的载荷字节数。客体报告的接收容量叫 `peer_buf_alloc`，报告已经转交出去、腾出了地方的累计字节数叫 `peer_fwd_cnt`。后两项都在 [send_pkt 进入 match 之前](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L300-L306)从客体包头更新。
+
+```text
+已送出             rx_cnt = 5000
+对端已转交    peer_fwd_cnt = 1504
+还占着对端的空间              3496
+对端容量    peer_buf_alloc = 4096
+本次还可发送                  600
+```
+
+假设读足 600 字节。[成功分支](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L243-L256)填入 `OP_RW`，包头的 `len` 写 600，`rx_cnt` 加到 5600。到 [process_rx](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L175-L223)，完成环的 `len` 却写 **644**。因为设备还往这条链里写了 [44 字节包头](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/packet.rs#L176-L179)。流量额度只扣载荷。拿 `644` 去扣，光是多发几个小包，双方就会对剩余空间算出不同的数。
+
+如果下一只 RX 缓冲已经就位，`peer_fwd_cnt` 还没动，下一次可用额度就是 0。此时[连接状态机](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L216-L230)可以只发一个 `CREDIT_REQUEST`，不从宿主流里读正文。包头里的长度为 0，正常交付给驱动的完成长度仍有 44。再收到客体把进度更新到 2528 的包，就重新腾出了 1024 字节。源码用 `Wrapping<u32>` 计算累计值之差，和[第七课算过的环索引](/blog/firecracker-block/#wrap)一样，计数可以绕回去。这里的 600 若换成第八课令牌桶里的余额，等一会儿就能补，连接的额度却要靠对端报告。[试着给两边的时钟都拨快一秒。](/blog/firecracker-rate-limiter/)
+
 就算队列里还有很多缓冲区，也可能需要先发 `CREDIT_REQUEST` 问这条连接要进度。反过来，额度充足也不会凭空变出客体 RX 缓冲区。
 
 这对应用协议有个直接影响。一次写出去的任务，接收方可能要读好几次。反过来，两条紧挨着的消息也可能一起读出来。用流式套接字时，消息怎么分段要由应用自己约定。[Linux socket(2)](https://man7.org/linux/man-pages/man2/socket.2.html)
+
+<div id="epoll"></div>
+
+## 一条连接不读数据，怎么会拖慢另一块磁盘？
+
+现在反过来，额度很足，客体暂时一条 RX 链都没交。宿主写入四个字节。Firecracker 能知道流上有数据，却没有地方放。一直等到客体补缓冲就行了吧？
+
+看 [VsockMuxer 的 AsRawFd 实现](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/unix/muxer.rs#L282-L318)。上一刻还在讨论几百条连接，这里怎么只交给 VMM 一个文件描述符？
+
+<figure class="fc-source-map">
+  <div class="fc-common">
+    <span>VMM 线程的事件循环</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/event_handler.rs#L137-L166">register_runtime_events</a>
+  </div>
+  <div class="fc-query">
+    <span>客体交出新缓冲</span>
+    <small>RX queue eventfd</small>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/event_handler.rs#L48-L66">handle_rxq_event</a>
+    <span>后端有待发包吗？</span>
+  </div>
+  <div class="fc-load">
+    <span>宿主流上有动静</span>
+    <small>muxer 的 epoll fd</small>
+    <span aria-hidden="true">↓</span>
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/event_handler.rs#L121-L135">notify_backend</a>
+    <span>具体是哪一条连接？</span>
+  </div>
+  <div class="fc-common">
+    <a href="https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L170-L223">process_rx</a>
+    <span>一条客体 RX 链，配一份后端待办</span>
+  </div>
+  <figcaption>内层 epoll 管 Unix 监听器和已连接的流。外层把内层的 epoll 文件描述符也当成一个事件源。两层等待都由同一条线程处理。</figcaption>
+</figure>
+
+右边那条路先走。外层醒来，muxer 用超时为 0 的 `wait` 取走一批就绪事件。连接把 `PendingRx::Rw` 记下来。此时有两个队列，名字里都有 RX。设备的 virtqueue 装着客体给的内存，此刻为空。[muxer 的 rxq](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/unix/muxer.rs#L141-L189) 却能存着一个键，让它下回找得到这条连接。四个字节还在 Unix 流里。
+
+如果继续监听这条流的 `IN` 呢？和第八课的 TAP 不同，这里用[电平触发](/blog/firecracker-epoll/#lab)。流一直可读，内层一直报就绪，外层反复醒来。每次都发现没有客体缓冲区。和默认块设备共用一条 VMM 线程时，磁盘事件和管理请求也会受影响。[提交 dde124627](https://github.com/firecracker-microvm/firecracker/commit/dde124627a54dbc9eb420134662eb86f932bbd68)修的就是这段空转。
+
+打开 [get_polled_evset](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L424-L455)，对照[回归测试里四个字节的去向](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L1073-L1101)。最难猜的是第三行。
+
+| 时刻 | 还监听这条流的可读事件吗？ |
+| --- | --- |
+| 连接刚建立，额度足够 | 监听 |
+| 宿主写入，已记下 `Rw`，缺 RX 链 | 暂停监听。左边那条补缓冲的路径仍然在 |
+| 客体补了链，成功读出四个字节 | 继续暂停。刚才那次读成功了，流里说不定还有第五个字节 |
+| 又给一条链，这次读得到 `WouldBlock` | 清掉待办，重新监听。若没有别的包，设备把没用上的链退回 |
+
+这张表第三行可以拿[下一个测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L1103-L1134)来验。作者故意多写一个字节，只给一次可读通知。第一次读满一包，第二次取回那个多出来的字节。第三次才确认暂时读空。假如读成功就清掉待办，第二次取数据得再等一次可读通知。测试只给了一次，正好能区分这两种写法。
+
+### 客体回传结果，宿主一时读不动呢？
+
+让 Agent 给宿主回四个字节，这回卡在 Unix 流的写端。[send_bytes](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L621-L662)先尝试直接写。假设只写进去一个，`fwd_cnt` 增加 1，余下三个保存到这条连接自己的 `tx_buf`。这时[设备可以归还客体 TX 链](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L250-L259)，即使宿主程序还没读到完整结果。
+
+再来一条结果，能直接写新字节吗？函数开头先看 `tx_buf`。有积压就接在后面，免得越过上一次留下的三个字节。[流重新可写时](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L465-L495)，连接收到 `OUT`，把缓冲送出去，再按真正写出的字节数增加 `fwd_cnt`。[test_tx_buffering](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/csm/connection.rs#L1370-L1399)把第一次能写的数量压到了零，最后检查了完整的四个字节。
+
+这里藏着第十二课的一道题。哪怕 `tx_buf` 已经清空，宿主进程在读完以后、写数据库以前退出，Agent 又凭什么知道结果登记过了？
 
 ## OK 之后，才轮到 Agent
 
@@ -197,6 +270,51 @@ let max_len = std::cmp::min(
 | 收到约定的 `READY` | 在这个应用协议下，服务声明自己可以接任务。还要等带相应任务编号的结果，才知道这次读取发生了什么 |
 
 `READY` 是我们给沙箱设计的消息。把 [Firecracker 的操作码](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/mod.rs#L64-L77) 翻到底，也找不到它。等到第十二课，我们还要处理一个更麻烦的时刻，客体已经给了结果，宿主来不及确认，连接就断了。
+
+把 `OK` 和 `READY` 连起来，试着在不同位置切开。下面用同一串字节演示应用层读行，切口代表一次 `recv` 返回的位置。宿主每次都把尚未成行的字节留到下一次。
+
+<div class="fc-lab" data-lab="vsock-stream" hidden></div>
+<noscript>第一次收到 OK 行和 RE 时，只能确认连接建立。下一次收到 ADY 和换行符，才能拼出 READY。</noscript>
+
+<div id="trait"></div>
+
+## 三种设备都用队列，为什么接口里借不到一整排 Queue？
+
+回头做一次代码评审。第六课的 MMIO 传输层要按队列号读写配置，还得拿到每条队列的 eventfd。要是由你来写公共接口，直接给它一个 `&[Queue]`，让它自己按下标取，行不行？
+
+打开 [`VirtioDevice`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/device.rs#L144-L160)，作者把这几件事拆开了。
+
+```rust wrap
+fn num_queues(&self) -> usize;
+fn queue_config(&self, index: usize) -> Option<&QueueConfig>;
+fn queue_config_mut(&mut self, index: usize) -> Option<&mut QueueConfig>;
+fn queue_event(&self, index: usize) -> Option<&EventFd>;
+```
+
+先看[网卡](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/net/device.rs#L976-L990)和 [vsock](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/vsock/device.rs#L332-L346)。两边的 `queue_config` 连变量名都一样。
+
+```rust wrap
+self.queues.get(index).map(|queue| &queue.config)
+```
+
+这两种设备手上确实有一整排队列。再看[磁盘的同一个方法](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L887-L926)。这回得先问磁盘正处在哪个阶段。
+
+| 磁盘的状态 | 去哪儿取第 i 条队列的配置 |
+| --- | --- |
+| `Configuring`，还在配置 | 从第 i 份资源里的队列上借 |
+| `Inline`，由 VMM 处理 | 唯一的队列在本地 worker 里，只认下标 0 |
+| `Threaded`，每条队列由独立线程处理 | 查留下来的 `active.queue_configs`，要找 eventfd 就去问对应的线程句柄 |
+
+盯着[激活时的两次遍历](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/device.rs#L1002-L1026)。第一遍用 `iter()`，逐条复制 `queue.config`。第二遍换成 `into_iter()`，把每份资源连同队列交给对应的工作线程。走完第二遍，磁盘还能回答「第 1 条队列配在什么地址」。要它借出一整排正在工作的 `Queue`，它上哪儿找去？
+
+翻到改动这段接口的那次提交，看看作者碰到了什么问题。[提交 a56c1f0b7](https://github.com/firecracker-microvm/firecracker/commit/a56c1f0b72f41f98327233f5194069a4773e8997) 换掉的恰好就是返回切片的老接口。那个看起来很省事的签名，要求所有队列连续存放，还得由同一个对象持有。
+
+<details>
+<summary>如果第十一课要存快照，直接保存留下来的配置够吗？</summary>
+
+不够。同一块盘刚启动时和做完七笔请求以后，环还在同一个地址，`next_used` 却已经变了。去读[磁盘的 save](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/persist.rs#L85-L100)，在 `Threaded` 分支里找 `WorkerHandle::get_queue_state`。谁拿走了会变的那部分状态，保存时就得找谁取回来。
+
+</details>
 
 <div id="quiz"></div>
 

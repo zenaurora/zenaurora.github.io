@@ -15,6 +15,7 @@ tags:
 
 <nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
   <a href="/blog/firecracker-memory/">第四课</a>
+  <a href="#entry">第一条指令</a>
   <a href="#lab">看寄存器</a>
   <a href="#pause">暂停</a>
   <a href="#history">读提交</a>
@@ -60,7 +61,49 @@ self.kvm_vcpu.fd.run()
 
 这个调用可以持续许多条客体指令。期间即便 CPU 因为某个事件离开客体执行环境，发生了一次 **VM exit**，只要 KVM 在宿主内核里办完了这件事，就可以继续让客体跑，Firecracker 那行 Rust 还没拿到返回值。这里有两道不同的关口，[KVM 选读](/blog/firecracker-kvm/#lab)里有几个适合练手的例子。
 
-这次我们故意挑一件 KVM 需要问 Firecracker 的事。先在程序里埋两个记号，等它回来时就能知道跑到了哪儿。
+<div id="entry"></div>
+
+## 第一次 run 没传入口，CPU 怎么知道从哪儿开始？
+
+回头看那对空括号。第三课的加载器交回了一个 `EntryPoint`，第四课把内核放进了一段 RAM。这行 `run()` 既不接收入口地址，也不接收内存表。试想把磁盘、内存都准备好，唯独漏传了入口。CPU 会自己去 RAM 里找 ELF 文件头吗？
+
+从 [builder 的第 369 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L369-L380)往下追。此时有一组 KVM vCPU，驱动它们的宿主线程还没创建。选出负责开机的那颗，沿 [configure_vcpus_for_boot](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/mod.rs#L202-L235) 走到 [configure_boot_state](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/vcpu.rs#L324-L339)。这里的两个参数又见面了。
+
+```rust wrap
+vcpu.kvm_vcpu.configure_boot_state(guest_mem, entry_point)?;
+```
+
+先只读 `LinuxBoot` 这一支。把 `entry_addr` 假定为第四课用过的 `0x100000`。翻到 [setup_regs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/regs.rs#L86-L113)，依次找两个寄存器。
+
+- `RIP` 填 `0x100000`。它告诉 CPU 去哪里取指。
+- `RSI` 填 [`0x7000`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/layout.rs#L54-L55)。沿这个地址找，能找到 [configure_64bit_boot 写进客体 RAM 的启动参数结构](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/mod.rs#L414-L471)。第 422 行还有一个指针，沿它才能找到那串内核命令行。
+
+`vcpu.set_regs(&regs)` 把这组值写进 [KVM 持有的 vCPU 状态](https://docs.kernel.org/virt/kvm/api.html#kvm-set-regs)。下次调用 `run`，同一个 vCPU 文件描述符就足以选中这份状态。要是每次进入都重填入口，第一次设备读之后，整个内核就要从头跑了。
+
+### 慢一点，RIP 里怎么能直接填物理地址？
+
+第四课明明说，开了分页的 CPU 取指要先把客体虚拟地址翻译成物理地址。现在把 `GuestAddress` 里的整数直接抄给 `RIP`，中间那次翻译去哪了？
+
+去读 [setup_sregs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/regs.rs#L143-L161)。它调用的 [setup_page_tables](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/regs.rs#L258-L282) 在客体 RAM 里写了三张表。`CR3` 指向第一张。跟着第一次取指走，三次都取表里的第 0 项。
+
+| 去哪里读 | 刚开机时读出的值，以及下一步 |
+| --- | --- |
+| `0x9000` | `0xa003`，去 `0xa000` 处找下一张表 |
+| `0xa000` | `0xb003`，去 `0xb000` 处找页目录 |
+| `0xb000` | `0x83`，这一项就指向一张 2 MiB 的大页，页基址是 0 |
+
+低几位里放着标志。最后一项的 `0x80` 表示已经到了大页。`0x100000` 在这张页里的偏移正好是 1 MiB，加到页基址 0 上，仍然得到 `0x100000`。这叫**恒等映射**。再往下才轮到第四课里 KVM 帮忙建立的第二级转换。别忘了，`0x9000` 本身也是客体物理地址。连第一项都还没读出来，CPU 就可能已经走过一趟第二阶段页表。[试着数一遍这次取指要查几个表项。](/blog/firecracker-paging/)
+
+<details>
+<summary>把入口移到 0x201234，亲手算一次。再试试 0x40000000。</summary>
+
+前两步不变。`0x201234` 落在第 1 项管的那张大页，每项 8 字节，所以这次去 `0xb008` 读。按[第 274 行的公式](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/regs.rs#L271-L276)，读出 `(1 << 21) + 0x83 = 0x200083`。取出基址 `0x200000`，加上页内偏移 `0x1234`，又得到原数。和[上游按项核对的断言](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/regs.rs#L341-L350)对一下。
+
+`512 × 2 MiB = 1 GiB`。第二个地址刚好越出这批初始映射。即使第四课给它配了 4 GiB RAM，单靠这段建表代码也走不到那里。以后客体内核可以建立自己的页表。换成 `PvhBoot`，连这次 `setup_page_tables` 都跳过，启动信息则由 `RBX` 传递。
+
+</details>
+
+到这里可以做个很小的实验。把 Linux 启动用的页表、命令行和内核都拿走，只要还能给 vCPU 安排好取指方式，就可以让它跑几条我们自己挑的指令。上游恰好有这样一个测试。
 
 <div id="lab"></div>
 
@@ -76,6 +119,10 @@ mov al, [si]
 inc bx
 mov [si], al
 ```
+
+留心测试里[紧接着写入机器码的几行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/vcpu.rs#L1366-L1377)。这次保留实模式，把代码段的基址和选择子清零，再把 `RIP` 设成 `0x1000`。这几行替代了刚才那一大段 Linux 启动准备。
+
+数一数[机器码](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/arch/x86_64/vcpu.rs#L1358-L1365)，前三条分别占 3、3、2 字节。所以从 `0x1000` 起跑，读、自增和写三条指令的起点依次是 `0x1008`、`0x100a`、`0x100b`。练习里标的是从机器码推算出来的指令起点。
 
 前三行只做准备。`SI` 指向 RAM 刚结束的地方，`AL` 是 `AX` 的低八位，放着旧值 `0xa5`。`BX` 清零，充当步数标记。
 
@@ -115,6 +162,15 @@ mov [si], al
 ### 第三次，验证刚才没多跑一步
 
 再次进入 KVM，`inc bx` 才执行。下一条 MMIO 写又使运行调用返回，这时 `BX` 等于 1。只看 `AL`，第二次和第三次的结果完全相同。测试多花一条指令留个标记，就能查出 CPU 有没有跑过头。
+
+<details>
+<summary>第三次返回时，能给 RIP 等于 0x100b 也加一条断言吗？</summary>
+
+先别加。`0x100b` 是写指令的起点。[上游测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L1081-L1106)在第二次返回时核对了指令指针前进的距离，第三次只核对退出原因和 `BX`。
+
+看看 [Linux 6.18 的 x86 模拟路径](https://github.com/torvalds/linux/blob/v6.18/arch/x86/kvm/x86.c#L9533-L9565)。MMIO 读还缺一个来自设备的值，代码把 `writeback` 关掉。写操作的值已经有了，指令指针可能已经前进。两种情况都得按 [KVM 的约定](https://docs.kernel.org/virt/kvm/api.html#the-kvm-run-structure)重新进入内核完成交接，不能只看 `RIP` 来判断能否保存。
+
+</details>
 
 <div id="pause"></div>
 
@@ -174,6 +230,16 @@ mov [si], al
 不妨追问一句，既然 VMM 有了句柄，直接发保存请求行不行？看看 [test_vcpu_save_state_events](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L1156-L1187)。同一条消息发了两次。第一次，线程还在运行，即使已被信号叫回 Rust，也只会[拒绝这个请求](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L293-L300)。等它确认暂停后再发一次，才拿到保存的状态。到这里，你可以分清「这一刻没在执行客体指令」和「承诺在恢复前都不会再执行客体指令」了。
 
 </details>
+
+### 两颗 vCPU 都收到了 Pause，就可以保存了吗？
+
+在第二课那台机器上，假设第 0 颗还在等一次 MMIO 读收尾，第 1 颗早已回了 `Paused`。打开 [pause_vcpus](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L318-L338)，试着找到「发给第 1 颗」和「等第 0 颗」谁在前面。
+
+第一遍 `try_for_each` 给每个句柄发消息。全部发出以后，第二遍才按句柄逐个等回信。于是第 1 颗完全可以先停，它的回信暂存在自己的通道里。两颗停下来的时刻可以不同。
+
+假设等第 0 颗的回信时超时了。`any` 碰到第一个不合要求的回答就结束，连第 1 颗的那份回信都可能还没取。[pause_vm 里的问号](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L544-L551)会跳过修改实例状态的那一行。这个函数也没有给已经停下来的线程补发 `Resume`。这是读错误路径推出来的情形。拿到暂停错误，不能凭之前记录的 `Running` 推断每一颗仍在跑，更不能拿它当成一张允许保存的回执。
+
+再往前翻几行，创建线程时倒有个真的 [`Barrier::new(vcpu_count + 1)`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L287-L315)。多出来的那个参与者是 VMM。对照[子线程的等待位置](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L198-L206)，大家在信号处理函数装好以后会合，接下来才进入各自的 `run`。这个屏障只用在启动阶段。运行中随时可能发来的暂停，靠的是刚才那两遍循环。
 
 <div id="history"></div>
 
