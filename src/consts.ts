@@ -17,6 +17,12 @@ export const SITE = {
 
 export const TUTORS = [
   {
+    href: "/blog/firecracker-architecture/",
+    label: "Firecracker 整体架构",
+    description:
+      "一张图串起十二课。跟着一次读盘和一次暂停，看 API、VMM 和 vCPU 线程谁在等谁。",
+  },
+  {
     href: "/blog/firecracker/",
     label: "Firecracker 第一课",
     description:

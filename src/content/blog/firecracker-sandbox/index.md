@@ -344,6 +344,8 @@ handles.clear();
 
 第一课，我们把一台机器画在纸上。最后再画一遍，试着用橡皮把整台机器擦掉。纸上该留下的，恰好就是你要在 Firecracker 外面设计的那部分。
 
+画完可以对照[整体架构｜一台 microVM 里，谁在等谁？](/blog/firecracker-architecture/) 把十二课放回一张图里，再沿着一次暂停，检查哪些线程还在改动客体内存。
+
 接着读[番外篇｜工作区搬出虚机后，谁能覆盖 preview.png？](/blog/firecracker-workspace/) 这一次，J7 执行得完全正确。可在它交回结果之前，用户改了输入。
 
 [回到第一课的架构图](/blog/firecracker/#architecture) · [系列课程表](/blog/firecracker-start/#roadmap) · [全部课程](/tutor/)

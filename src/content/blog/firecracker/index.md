@@ -19,6 +19,7 @@ tags:
   <a href="#notes">速查笔记</a>
   <a href="#quiz">自测</a>
   <a href="/blog/firecracker-start/">第二课</a>
+  <a href="/blog/firecracker-architecture/">架构总览</a>
   <a href="/blog/firecracker-start/#roadmap">十二课目录</a>
 </nav>
 
