@@ -1,0 +1,418 @@
+---
+import { getEntry } from "astro:content"
+import type { SvgComponent } from "astro/types"
+import ArrowLeft from "@/assets/icons/arrow-left.svg"
+import ArrowRight from "@/assets/icons/arrow-right.svg"
+import MetaPage from "@/components/MetaPage.astro"
+import Layout from "@/layouts/Layout.astro"
+import type { TasteQuestion } from "@/lib/taste-quiz"
+
+type Props = {
+  projectId: "taste" | "taste2"
+  questions: TasteQuestion[]
+}
+const { projectId, questions } = Astro.props
+
+const project = await getEntry("projects", projectId)
+if (!project) throw new Error("Missing taste project")
+const { name, description, link } = project.data
+const art = import.meta.glob<SvgComponent>(
+  "/src/content/projects/{taste,taste2}/*.svg",
+  {
+    eager: true,
+    import: "default",
+  },
+)
+const keys = "ABCDEFGH"
+const first = questions[0]
+const maxOptions = Math.max(
+  ...questions.map((q) => ("multiple" in q ? q.multiple.length : 0)),
+)
+const initial = "choices" in first ? first.choices : []
+---
+
+<Layout crumbs={[{ label: name, href: link }]}>
+  <MetaPage slot="head" title={name} description={description} />
+  <div class="quiz" lang="zh-CN">
+    <header>
+      <h1>{name}</h1>
+      <span class="count"
+        ><span id="position">01</span>
+        / {questions.length}</span
+      >
+    </header>
+    <div
+      class:list={["progress", {long: questions.length > 24}]}
+      aria-hidden="true"
+    >
+      {questions.map((_, i) => <span class:list={{ filled: i === 0 }}></span>)}
+    </div>
+    <noscript>请启用 JavaScript 后再来答题。</noscript>
+    <section id="round" aria-labelledby="prompt">
+      <div class="dishes" aria-hidden="true">
+        {questions.map(({ art: id }, i) => {
+          const Dish = art[`/src/content/projects/${projectId}/${id}.svg`] ?? art[`/src/content/projects/taste/${id}.svg`]
+          return <div hidden={i !== 0}><Dish /></div>
+        })}
+      </div>
+      <h2 id="prompt" tabindex="-1">{first.prompt}</h2>
+      <div class="choices">
+        {Array.from({length: 4}, (_, i) => (
+          <button type="button" aria-pressed="false" aria-keyshortcuts={keys[i]}>
+            <span class="key" aria-hidden="true">{keys[i]}</span>
+            <strong>{initial[i]?.[0]}</strong>
+            <span class="detail">{initial[i]?.[1]}</span>
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="m8 5 5 5-5 5"></path>
+              <path d="m4 10 4 4 8-8"></path>
+            </svg>
+          </button>
+        ))}
+      </div>
+      {maxOptions > 0 && (
+        <div class="multiple" hidden>
+          <p>可多选，按自己的口味来</p>
+          <div>
+            {Array.from({length: maxOptions}, (_, i) => (
+              <button type="button" aria-pressed="false" aria-keyshortcuts={keys[i]}>
+                <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true">
+                  <rect x="1.5" y="1.5" width="17" height="17" rx="4"></rect>
+                  <path d="m5.5 10 3 3 6-6"></path>
+                </svg>
+                <span></span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div class="navigation">
+        <button type="button" id="previous" disabled>
+          <ArrowLeft aria-hidden="true" /><span>上一题</span>
+        </button>
+        <button type="button" id="skip">
+          跳过这题 <ArrowRight aria-hidden="true" />
+        </button>
+        {maxOptions > 0 && <button type="button" id="next" hidden>下一题</button>}
+        {!Astro.slots.has("default") && (
+          <>
+            <span role="status" id="complete"></span>
+            <button type="button" id="again" hidden>再答一次</button>
+          </>
+        )}
+      </div>
+    </section>
+
+    <slot />
+  </div>
+</Layout>
+
+<style is:global>
+  .quiz {
+    --subtle: color-mix(
+      in oklab,
+      var(--foreground) 42%,
+      var(--muted-foreground)
+    );
+    --glaze: color-mix(in oklab, var(--primary) 35%, #518e9d);
+    --steam: color-mix(in oklab, var(--foreground) 47%, var(--background));
+    --tint: color-mix(in oklab, var(--primary) 6%, var(--background));
+    --accent: color-mix(in oklab, var(--primary) 75%, var(--foreground));
+    --line: color-mix(in oklab, var(--border) 82%, var(--foreground));
+  }
+
+  [data-theme="solarized-light"] .quiz {
+    --subtle: var(--foreground);
+    --accent: color-mix(in oklab, var(--primary) 80%, black);
+  }
+
+  .quiz {
+    header,
+    .navigation,
+    .actions,
+    button {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    h1 {
+      font-size: var(--step-3);
+      font-weight: 550;
+      line-height: calc(1em + var(--leading-offset));
+    }
+
+    .count {
+      font-variant-numeric: tabular-nums;
+      color: var(--subtle);
+      word-spacing: 0.18em;
+
+      span {
+        color: var(--accent);
+        font-weight: 550;
+      }
+    }
+
+    .progress {
+      display: flex;
+      gap: var(--space-3xs);
+      margin-block-start: var(--space-s);
+      span {
+        flex: 1;
+        height: 4px;
+        background: var(--border);
+        border-radius: var(--radius-full);
+      }
+      &.long {
+        gap: clamp(2px, 0.45vw, 4px);
+      }
+      .filled {
+        background: var(--primary);
+      }
+    }
+
+    section {
+      max-width: 34rem;
+      margin-inline: auto;
+    }
+
+    .dishes {
+      margin-block: var(--space-xs) 0.2rem;
+      > div {
+        width: clamp(8rem, 23svh, 12rem);
+        margin-inline: auto;
+      }
+    }
+
+    .dishes,
+    .ticket {
+      svg {
+        width: 100%;
+        height: auto;
+      }
+    }
+
+    h2 {
+      text-align: center;
+      font-size: clamp(1.23rem, 3.6vw, 1.75rem);
+      line-height: 1.4;
+      font-weight: 600;
+
+      &:focus {
+        outline: none;
+      }
+    }
+
+    button {
+      cursor: pointer;
+      min-height: 2.75rem;
+      gap: var(--space-2xs);
+      font-size: var(--step--1);
+
+      svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+    }
+
+    .choices {
+      display: grid;
+      gap: var(--space-2xs);
+      margin-block: var(--space-m) var(--space-xs);
+
+      button {
+        display: grid;
+        grid-template-columns: auto 4.3em 1fr auto;
+        gap: var(--space-xs);
+        padding: var(--space-xs) var(--space-s);
+        min-height: 4rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        background: color-mix(in oklab, var(--background) 70%, transparent);
+        font-size: var(--step-0);
+        text-align: start;
+        transition:
+          background 120ms,
+          border-color 120ms;
+
+        svg {
+          color: var(--subtle);
+          path:last-child {
+            display: none;
+          }
+        }
+      }
+
+      .key {
+        display: grid;
+        place-items: center;
+        width: 1.8rem;
+        aspect-ratio: 1;
+        background: color-mix(in oklab, var(--muted) 58%, var(--background));
+        color: var(--subtle);
+        border-radius: var(--radius-md);
+        font-size: 0.875rem;
+        font-weight: 550;
+      }
+
+      strong {
+        font-weight: 550;
+      }
+
+      .detail {
+        color: var(--subtle);
+        font-size: var(--step--1);
+      }
+
+      button[aria-pressed="true"] {
+        background: var(--tint);
+        border-color: var(--accent);
+        .key {
+          background: var(--accent);
+          color: var(--background);
+        }
+        svg {
+          color: var(--accent);
+          path:first-child {
+            display: none;
+          }
+          path:last-child {
+            display: block;
+          }
+        }
+      }
+    }
+
+    .navigation button {
+      color: var(--subtle);
+      &:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+    }
+
+    .multiple {
+      p {
+        color: var(--subtle);
+        font-size: var(--step--1);
+        margin-block: var(--space-3xs) var(--space-s);
+        text-align: center;
+      }
+      > div {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--space-2xs);
+        margin-block-end: var(--space-xs);
+      }
+      button {
+        justify-content: flex-start;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: var(--space-xs);
+        font-size: var(--step-0);
+        svg {
+          color: var(--subtle);
+          stroke-width: 1.5;
+          path {
+            display: none;
+          }
+        }
+        &[aria-pressed="true"] {
+          background: var(--tint);
+          border-color: var(--accent);
+          svg {
+            fill: var(--accent);
+            color: var(--accent);
+            path {
+              display: block;
+              stroke: var(--background);
+              stroke-width: 2;
+            }
+          }
+        }
+      }
+    }
+    #complete {
+      color: var(--accent);
+      font-weight: 550;
+    }
+    #complete:empty {
+      display: none;
+    }
+    .multiple:not([hidden]) ~ .navigation #skip svg {
+      display: none;
+    }
+    .navigation #next {
+      justify-content: center;
+      min-width: 5.25rem;
+      background: var(--accent);
+      color: var(--background);
+      border-radius: var(--radius-lg);
+    }
+    @media (hover: hover) {
+      .choices button:hover,
+      .multiple button:hover,
+      .actions #restart:hover {
+        border-color: var(--line);
+        background: var(--tint);
+      }
+      .navigation button:not(#next):enabled:hover,
+      details button:hover,
+      summary:hover {
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+      }
+      #copy:hover {
+        filter: brightness(1.15);
+      }
+    }
+
+    @media (width < 32rem) {
+      .choices {
+        margin-block-start: var(--space-s);
+        button {
+          grid-template-columns: auto 1fr auto;
+          gap: 0 var(--space-xs);
+          padding: 0.6rem var(--space-xs);
+        }
+        .key,
+        svg {
+          grid-row: span 2;
+        }
+        svg {
+          grid-column: 3;
+          grid-row: 1 / 3;
+        }
+        .detail {
+          grid-column: 2;
+        }
+      }
+    }
+
+    @media (height < 45rem) {
+      .dishes {
+        margin-block: 0;
+        > div {
+          width: clamp(5.5rem, calc(50svh - 12rem), 9rem);
+        }
+      }
+      .multiple button {
+        padding-block: 0.4rem;
+      }
+      .progress {
+        margin-block-start: var(--space-2xs);
+      }
+      .choices {
+        gap: 0.4rem;
+        margin-block: var(--space-xs) 0.25rem;
+        button {
+          min-height: 3.25rem;
+          padding-block: 0.35rem;
+        }
+      }
+    }
+  }
+</style>
