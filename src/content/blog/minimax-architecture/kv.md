@@ -16,9 +16,19 @@ tags:
 
 [系列首页](/blog/minimax-architecture)　/　第 2 篇，共 8 篇
 
-把上一篇的 11 个 token 一次喂进模型，和先喂 10 个、保留每层缓存、再只喂最后的加号，理论上应当得到相同的下一个词分布。我用第一篇的 SmolLM2 对照了这两种执行顺序。最后一行 49,152 个 logits 的最大绝对差约 $4.29\times 10^{-5}$，首选都为 `␣b`。这给实现缓存提供了一个很实用的回归测试。
+写完 KV Cache，我会先拿一段短得没必要用缓存的代码试它。还是[上一篇](/blog/minimax-architecture/gqa)那 11 个 token，分词只做一次，`xids` 的形状是 `[1, 11]`。给同一个处于推理模式的 SmolLM2 两种输入。
 
-先追踪只送入加号的一次前向，再看 M4 合并了哪些存储，以及合并后可能丢失哪些信息。
+```python
+full = lm(xids).logits[0, -1]          # 一次读到加号
+
+prefix = lm(xids[:, :10], use_cache=True)  # 只读到 return a
+cache = prefix.past_key_values
+old_shape = tuple(cache[0][0].shape)
+step = lm(xids[:, 10:], past_key_values=cache, use_cache=True)
+delta = (step.logits[0, -1] - full).abs().max()
+```
+
+两次都是在 `return a +` 后面猜下一个词。首选都该是 `␣b`，但只查首选太宽松。**在精确算术下，词表里连排最后一名的分数也该一样。** 这次 FP32 前向的 49,152 个 logits 中，最大绝对差约 $4.29\times10^{-5}$。这是本次实测的误差量级，换设备和算子时要重新确定容差。
 
 ## 为什么存 K 和 V，通常不存旧 Q
 
@@ -43,19 +53,22 @@ $$
 再输入一个 ␣+            [1,  3,  11,  64]
 ```
 
-一个常见 bug 是给单独输入的加号重新编号为 0。这样 K 的形状完全正确，加号与参数名的相对旋转角却变了。另一个 bug 是把单行查询的因果掩码做成左上对齐的 `tril(1, 11)`，结果只有第 0 列为真。正确做法是按**绝对位置**比较，$j\le10$ 的 11 列都可见。
+### 缓存长度对了，为什么输出还会错
 
-<details>
-<summary>复现实验时，为什么要先记录旧缓存的形状？</summary>
+试着写第二次调用的掩码。只剩一个查询，键有 11 行。若直接写 `torch.ones(1, 11).tril()`，左上角起算的下三角只有第一格是 1。这样加号连自己都看不到。把同一段输入再往前切一个 token，让最后两行一起进来，正确结果更容易看清楚。
 
 ```python
-# xids.shape == [1, 11]，lm 处于 eval 模式
-full = lm(xids).logits[0, -1]
-cache = lm(xids[:, :-1], use_cache=True).past_key_values
-old_shape = tuple(cache[0][0].shape)
-step = lm(xids[:, -1:], past_key_values=cache, use_cache=True)
-delta = (step.logits[0, -1] - full).abs().max()
+# 旧缓存只到位置 8，这次输入 ␣a 和 ␣+
+q_pos = torch.arange(9, 11)[:, None]
+k_pos = torch.arange(11)[None, :]
+visible = k_pos <= q_pos
+assert visible.sum(-1).tolist() == [10, 11]
 ```
+
+先画完整的 11 行因果掩码，取**最后两行**，应该得到同一张表。旋转位置编码也要沿用 9、10。单独输入加号时若重新从 0 旋转，缓存形状照样对得上，它和参数名之间的相对角度已经错了。
+
+<details>
+<summary>为什么在第二次调用之前就把 old_shape 记下来？</summary>
 
 有些缓存对象会原地追加新键值。若推理结束后才去读 `cache`，两个变量可能都指向长度 11 的那一份。参考[这次实际使用的代码](/static/minimax-architecture/gqa_trace.py)与 [Transformers v4.57.3 缓存更新逻辑](https://github.com/huggingface/transformers/blob/v4.57.3/src/transformers/cache_utils.py)。
 
@@ -78,7 +91,7 @@ $$
 
 </details>
 
-对比 M3 与 M4 时，最后一项要改。M3 主分支每个位置保存 4 份 K 和 4 份 V，每份 128 个数。M4 只保留一条 256 维向量。变化可以拆成三步。
+对比 M3 与 M4 时，得先检查公式里的 $d_k+d_v$ 还能不能直接相加。M3 主分支每个位置保存 4 份 K 和 4 份 V，每份 128 个数。M4 只保留一条 256 维向量。变化可以拆成三步。
 
 | 假设逐项改变，其他条件不动 | 每位置每层主 KV 元素数 |
 | --- | ---: |
@@ -91,7 +104,7 @@ $$
 
 ### 读缓存的两种共享
 
-第一种发生在**头之间**。MQA 的 128 个查询头都可以访问同一份键和值。常规 MQA 依然可以使用两个独立的投影 $W_K,W_V$。
+第一种发生在**头之间**。M4 采用 MQA，128 个查询头都可以访问同一份键和值。常规 MQA 依然可以使用两个独立的投影 $W_K,W_V$。
 
 第二种发生在**键与值之间**。M4 还让同一个向量同时承担匹配和提供内容两个任务。按[报告式 1](https://arxiv.org/pdf/2612.11484v1#page=5)，写成
 
@@ -102,6 +115,8 @@ k_j&=[R_jc^R_j\,;\,c^N_j],\\
 v_j&=c^N_j.
 \end{aligned}
 $$
+
+沿图上同一行走两遍。第一次把它当 K，匹配时用到全部 256 列。第二次把它当 V，沿着加权求和的箭头走，少了哪一段？
 
 <a href="/static/minimax-architecture/shared.svg"><img src="/static/minimax-architecture/shared.svg" alt="一份 256 维缓存。前 64 维只影响匹配，后 192 维既参与匹配又作为 V。每个头从所选行中读出 192 维。" width="720" height="402" loading="lazy" decoding="async"></a>
 
@@ -146,7 +161,7 @@ $$
 
 </details>
 
-M4 让 V 只取不旋转的通道，直接绕开了这次往返。少了四分之一的值通道，模型在哪类任务上容易吃亏？
+M4 让 V 只取不旋转的通道，直接绕开了这次往返。上面的反例只说明有些数还原不回来。把 V 缩窄四分之一，对检索和汇总各有什么影响，要看训练出来的模型。
 
 先看 [RULER 里的两类长文本测试](https://arxiv.org/pdf/2404.06654#page=4)。多键检索（MK）在一段长文里埋很多组键和值，只问其中一个。它很像在一堆长得相似的配置项里找到某个特定选项。另一类[高频词提取（FWE）](https://arxiv.org/pdf/2404.06654#page=5)要求找出出现最频繁的几个词。前者强调排除干扰，后者需要跨位置汇总。
 
@@ -213,7 +228,7 @@ $$
 
 该式来自 [DeepSeek-V3.2 式 1](https://arxiv.org/pdf/2512.02556#page=3)。当前行生成每个索引头的查询和系数 $w^I_{ih}$。先把各头与键的负点积截到 0，再沿头轴加权求和。这样，`[索引头数, T]` 变为 `[T]`。每个元素对应一个原始位置。选出 Top-k 后，才按编号取相应的潜在向量做主注意力。
 
-[DeepSeek-V3.2 的稀疏训练配置](https://arxiv.org/pdf/2512.02556#page=4)每个查询选 2,048 个位置。M4 的主头也最多读 2,048 个位置，分配方式却不同。DSA 可以只拿函数名那一个 token。M4 一旦选中函数名所在的完整块，就连同周围 15 个位置一起读。整块读取更连续，单个位置选择则有更细的自由度。下一篇会看到 M4 怎样在选块之前先压缩索引键。
+[DeepSeek-V3.2 的稀疏训练配置](https://arxiv.org/pdf/2512.02556#page=4)每个查询选 2,048 个位置。M4 的主头也最多读 2,048 个位置，分配方式却不同。DSA 可以只拿函数名那一个 token。M4 一旦选中函数名所在的完整块，就连同周围 15 个位置一起读。整块读取更连续，单个位置选择则有更细的自由度。这里要保留每行原来的位置编号。下一步把位置拉远，连“相隔几步”对应多大的旋转角也要重新考虑。
 
 ## 上下文扩到百万，RoPE 要跟着改什么
 
