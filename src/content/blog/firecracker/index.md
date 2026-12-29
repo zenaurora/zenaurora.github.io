@@ -35,6 +35,12 @@ Firecracker 仓库里恰好有两个测试，分别检查这两件事。暂停�
 
 > 正文约 12 分钟。例子取自 [Firecracker 4c4355622](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/README.md)，采用 Linux/KVM、HTTP API 和默认的单队列虚拟磁盘。课末练习在手机上就能做。
 
+第一次接触这些术语，可以先读完第一课，再挑一个问题往下看。
+
+- [Linux VFS｜为什么同一个文件名能读出两个版本？](/blog/firecracker-vfs/)
+- [KVM｜两字节的程序怎样让虚拟 CPU 跑起来？](/blog/firecracker-kvm/)
+- [VirtIO｜读了 4096 字节，为什么完成记录里写着 4097？](/blog/firecracker-virtio/)
+
 ## 1. 把两台 Linux 分开画
 
 假设我们有一台 Linux 服务器。登录以后，启动一个名叫 `firecracker` 的程序。从这台服务器的角度看，你刚刚多了一个用户态进程。我们把这台服务器叫作**宿主机（host）**。
@@ -125,7 +131,7 @@ Firecracker 仓库里恰好有两个测试，分别检查这两件事。暂停�
 
 现在让客体程序做一次普通系统调用。它先进入哪个内核？
 
-进入**客体 Linux 内核**。客体程序从用户态进入客体内核态，依然可以留在虚机里。系统调用和 VM exit 描述的是两种不同的切换。这一点想清楚，下面的读文件过程就容易了。
+进入**客体 Linux 内核**。客体程序从用户态进入客体内核态，依然可以留在虚机里。系统调用和 VM exit 描述的是两种不同的切换。你可以在 [KVM 的四个小例子](/blog/firecracker-kvm/#lab)里试着判断，哪些操作会把控制权交回 Firecracker。
 
 ## 4. 读一次 plan.md，文件名在哪里消失？
 
@@ -137,7 +143,7 @@ head -n 1 /work/plan.md
 
 这里用 `head` 只为说明想读什么。先忽略程序本身和目录元数据的读取，只跟踪装着第一行的那部分文件数据。假设这部分数据尚未进入客体页缓存。
 
-**第一步，客体找文件。** 客体 Linux 解析路径，检查权限，通过 ext4 找到文件数据在虚拟磁盘上的位置。走到块设备这一层，请求里已经用不到 `plan.md` 这个名字了。[Linux VFS](https://docs.kernel.org/filesystems/vfs.html)
+**第一步，客体找文件。** 客体 Linux 通过 [VFS 解析路径、找到文件对象](/blog/firecracker-vfs/)，检查权限，再通过 ext4 找到文件数据在虚拟磁盘上的位置。走到块设备这一层，请求里已经用不到 `plan.md` 这个名字了。[内核 VFS 文档](https://docs.kernel.org/filesystems/vfs.html)
 
 **第二步，驱动交出请求。** 客体里的 virtio-blk 驱动在内存中准备一份请求头，写明操作和起始扇区。它用一组描述符指向请求头、接收数据的缓冲区和存放结果状态的地方。驱动把这组描述符交给双方约定的队列，按需通知设备端。这种队列叫 **virtqueue**。[Linux 的 VirtIO 说明](https://docs.kernel.org/driver-api/virtio/virtio.html)
 
@@ -148,6 +154,8 @@ head -n 1 /work/plan.md
 **第四步，客体拿到结果。** 后端把数据填进客体提供的内存缓冲区，更新完成队列，按需发出虚拟中断。客体驱动收取结果。客体里的 `head` 最终拿到字节，找到第一个换行符，打印这一行。[块设备处理队列](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/devices/virtio/block/virtio/worker.rs#L113-L206)
 
 现在你知道了，**客体文件系统理解文件名，虚拟块设备理解扇区，宿主文件系统理解镜像文件。** 管理 API 在这次块读取中没有接收任何请求。
+
+这个例子还藏着一个小问题。读了 4096 字节，为什么设备会在完成记录里填 4097？可以去 [VirtIO 篇](/blog/firecracker-virtio/)数一数。
 
 ### 再读一次，只改一个条件
 

@@ -19,7 +19,24 @@ export const TUTORS = [
   {
     href: "/blog/firecracker/",
     label: "Firecracker 第一课",
-    description: "跟着一次开机、读盘和暂停，弄懂一台 microVM。附分步演示和自测。",
+    description:
+      "跟着一次开机、读盘和暂停，弄懂一台 microVM。附分步演示和自测。",
+  },
+  {
+    href: "/blog/firecracker-vfs/",
+    label: "Linux VFS",
+    description:
+      "切换文件的打开和保存方式，看看同一个路径为什么能读出两个版本。",
+  },
+  {
+    href: "/blog/firecracker-kvm/",
+    label: "KVM",
+    description: "从一条 x86 指令出发，跟踪虚拟 CPU 什么时候把控制权交回宿主。",
+  },
+  {
+    href: "/blog/firecracker-virtio/",
+    label: "VirtIO",
+    description: "反转一次磁盘请求，算出设备究竟给客体写回了多少字节。",
   },
   {
     href: "/tutor/redis-io/",
