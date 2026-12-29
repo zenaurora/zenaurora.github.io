@@ -121,6 +121,45 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
     }
   }
 
+  .fc-start {
+    margin-block: 1.5em;
+    border-block: 1px solid var(--border);
+    padding-bottom: 1em;
+    line-height: 1.6;
+    .fc-trace, .fc-actions {
+      display: flex;
+      gap: .5em;
+      align-items: center;
+      font-size: var(--step--1);
+    }
+    .fc-trace {
+      flex-wrap: wrap;
+      padding-block: .35em;
+      samp { color: var(--fc-cpu); font-weight: 550; }
+      button { margin-inline-start: auto; background: none; min-width: 44px; }
+    }
+    samp { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    button { min-height: 44px; cursor: pointer; color: var(--foreground); }
+    .fc-actions button {
+      flex: 1 0 auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      &:hover { border-color: var(--fc-cpu); }
+      &:first-child { background: var(--primary); color: var(--primary-foreground); }
+    }
+    .fc-actions { flex-wrap: wrap; }
+    .fc-reply {
+      padding-top: 1.15em;
+      samp { color: var(--fc-cpu); font-size: var(--step--1); }
+      strong { display: block; margin-block: .4em .25em; }
+      p { margin: 0; min-height: 3.2em; }
+    }
+    @media (max-width: 39rem) {
+      .fc-reply { padding-inline-end: 2.25rem; }
+      .fc-reply p { min-height: 4.8em; }
+    }
+  }
+
   .fc-flow {
     --mark:var(--fc-cpu);
     --ink:color-mix(in srgb,var(--foreground) 60%,var(--background));
@@ -180,5 +219,15 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
       svg { margin:0; max-height:5.3rem; }
       .fc-arrow { display:block; width:35%; text-align:center; margin:0; transform:rotate(90deg); line-height:1.15; }
     }
+  }
+}
+
+@media (max-width: 26rem) {
+  article[data-url="/blog/firecracker-start"] .expressive-code pre.wrap {
+    /* Leave the copy button clear of both the first and second lines. */
+    --ec-codePadBlk: 1.55em;
+    --ec-codePadInl: .65em;
+    .gutter { display: none; }
+    .ec-line:first-child .code { padding-inline-end: 3.25rem; }
   }
 }

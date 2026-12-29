@@ -1,0 +1,259 @@
+---
+title: "Firecracker 第二课｜同一条开机请求，为什么只成功一次？"
+description: "开机三次，依次收到 400、204、400。沿着 InstanceStart 读几段 Rust，找出配置变成虚机的那一刻，再判断什么时候可以把任务交给 Agent。"
+date: 2026-12-29T21:07:00+08:00
+authors:
+  - maokaihe
+tags:
+  - Rust
+  - Firecracker
+  - Sandbox
+  - fully AI
+---
+
+<link rel="stylesheet" href="/static/firecracker/reading.css">
+
+<nav class="fc-skip" data-toc-scroll-padding aria-label="课程快捷入口">
+  <a href="/blog/firecracker/">第一课</a>
+  <a href="#lab">动手开机</a>
+  <a href="#source">读源码</a>
+  <a href="#notes">自测</a>
+  <a href="#roadmap">课程表</a>
+</nav>
+
+假设你在给编程 Agent 写一个启动脚本。它向 Firecracker 发了开机请求，等了好一会儿，没收到回复。脚本又发了一遍。这回倒是很快，收到了 `400 Bad Request`。
+
+你会把这次启动标成失败，再给 Agent 开一台吗？
+
+先别急。**上一次开机可能已经成功了。**
+
+[第一课](/blog/firecracker/#architecture)里，我们把 Firecracker 画成一个进程。这次把时间拨回到客体 Linux 启动之前。进程已经在听命令了，虚机还没造出来。给同一个进程发三次一模一样的开机请求，看看中间发生了什么。
+
+<div id="lab"></div>
+
+## 先把两次 400 都试出来
+
+宿主机已经支持 KVM，虚机的 CPU、内存大小和根磁盘都配好了。唯独漏了一件事，没告诉 Firecracker 到哪里找 Linux 内核。每点一次「开机」，脚本都会发一条 `PUT /actions` 请求，正文是同一段 JSON。
+
+```json
+{
+  "action_type": "InstanceStart"
+}
+```
+
+先点**开机**，再点**查状态**。接着**补上启动源**，点两次**开机**，最后再查一次状态。这是浏览器模拟，假设两个 vCPU 都能正常运行，客体开机后不会自己关机。
+
+<div class="fc-start" data-fc-start hidden>
+  <div class="fc-trace"><span>最近三次开机</span><samp aria-live="polite">还没发过请求</samp><button type="button" data-action="reset">重置</button></div>
+  <div class="fc-actions">
+    <button type="button" data-action="start">开机</button>
+    <button type="button" data-action="configure">补上启动源</button>
+    <button type="button" data-action="query">查状态</button>
+  </div>
+  <div class="fc-reply" role="status" aria-atomic="true">
+    <samp></samp>
+    <strong></strong>
+    <p></p>
+  </div>
+</div>
+
+<script type="module" src="/static/firecracker/start.js"></script>
+
+| 开机请求 | 响应 | 紧接着查 `GET /`，看 `state` |
+| --- | --- | --- |
+| 第一次，缺启动源 | 400 | `Not started`，还可以补配置 |
+| 第二次，已补齐 | 204 | `Running`，虚机开始运行 |
+| 第三次，原样重发 | 400 | `Running`，原来的虚机还在 |
+
+只抄下两行 `400 Bad Request`，你就丢掉了这次排查最有用的信息。翻到 [Actions 文档](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/api_requests/actions.md#instancestart)，作者把限制写得很仔细。开机只能**成功**一次。第一次失败没用掉这次机会。
+
+<div id="source"></div>
+
+## 请求进了 Rust，换了个名字
+
+直接在虚机管理器（VMM）里搜 `InstanceStart`，很容易跟丢。这个名字只跟到 HTTP 接口附近。在 [actions.rs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/request/actions.rs#L29-L56)，解析器把 `ActionType::InstanceStart` 翻译成了 `VmmAction::StartMicroVm`。三个请求走到这里，一模一样。
+
+接下来在 [rpc_interface.rs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L468-L534) 里搜 `StartMicroVm`，你会找到两处处理它的代码。先留个书签。
+
+API 线程把动作放进一条消息通道，向 `eventfd`（Linux 内核维护的一个事件计数器）写入 1，再从另一条通道等回复。把这两样东西分开记就够了。**消息里写着要做什么，计数器只用来通知有事要做。** 开机前，VMM 线程先取消息，再读掉相应的通知。[发送的一端](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/mod.rs#L174-L179) · [接收的一端](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L434-L453)
+
+今天沿着 [4c4355622](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/README.md) 这版源码读，只看用 HTTP 逐项配置、通过 Linux/KVM 冷启动的情形。先把快照和从配置文件启动的分支折起来。
+
+## 第一次，为什么还能补配置？
+
+接请求的叫 `PrebootApiController`，开机前的控制器。它手边有两样东西。
+
+- `vm_resources` 保留前几次请求准备好的资源，比如内存大小和根磁盘。
+- `built_vmm` 用来交出组装完成的虚机管理器。这里用了 Rust 的 `Option`，没造好时是 `None`，造好后是 `Some(vmm)`。
+
+[开机前的循环](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L427-L464)有二十多行。把循环体暂时折起来，先看条件。
+
+```rust wrap
+while preboot_controller
+    .built_vmm.is_none()
+{
+    // 收请求，处理，回信
+}
+```
+
+只要手里还没拿到做好的 VMM，就继续接请求。循环里还留着一个遇到致命错误就提前退出的出口，稍后会用到。
+
+第一次开机，控制器[调用 `start_microvm()`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L531)，把现有资源交给组装函数。它很快在 [builder.rs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L183-L198) 遇到这个检查。为方便阅读，下面把错误名的 `StartMicrovmError::` 前缀省掉了。
+
+```rust wrap
+let boot_config =
+    vm_resources.boot_source
+        .builder.as_ref()
+        .ok_or(
+            MissingKernelConfig
+        )?;
+```
+
+这里的 `.ok_or(...)` 把缺少配置的 `None` 变成一个具体的错误 `MissingKernelConfig`。紧接着的 `?` 让函数带着错误提前返回。这时连客体内存都还没分配。仓库里有个[小测试](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/parsed_request.rs#L687-L695)，专门核对这个错误会变成 HTTP 400。
+
+回到循环，`built_vmm` 仍然是 `None`，这次也没碰到致命错误。上一次配的根磁盘还在。于是脚本只需要补一条 `PUT /boot-source`，给出有效的内核路径和启动参数。
+
+有个容易错过的细节。配置启动源时，Firecracker 已经在宿主上[打开了内核文件](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vmm_config/boot_source.rs#L96-L125)，并把打开的文件[留在资源里](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/resources.rs#L470-L480)。一会儿开机，读的就是这个文件。
+
+## 第二次，虚机造好了，为什么先暂停？
+
+再按一次开机键。这回有了内核，能往下走了。
+
+[开机函数](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L455-L472)很短。删去日志、参数和错误转换，剩下的意思大致是这样。
+
+```rust wrap
+let vmm =
+    build_microvm_for_boot(
+        /* 参数略 */
+    )?;
+vmm.lock().unwrap()
+    .resume_vm()?;
+Ok(vmm)
+```
+
+第一次开机，哪来的「恢复」？
+
+展开第一步，沿着 [build_microvm_for_boot](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L177-L411) 向下读。沿用刚才的两个 vCPU，先在纸上记四笔。
+
+1. **给客体准备内存。** Firecracker 在宿主进程里分配客体内存，创建 KVM 虚机，把内存区域登记给 KVM。[第 196–217 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L196-L217)
+2. **放进内核。** 创建两个 KVM vCPU，再把刚才打开的内核文件里的程序装进客体内存，记下入口地址。这时还没有 vCPU 线程在跑客体代码。[第 249–264 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L249-L264)
+3. **接上设备。** 把配置好的根磁盘等设备接入虚机，布置启动时客体要看到的系统信息，组装出 `Vmm`。[第 288–394 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L288-L394)
+4. **启动两条宿主线程。** 一条管一个 vCPU。源码在 `start_vcpus` 上方留了句注释，明说线程的初始状态是 `Paused`。[第 401–411 行](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs#L401-L411)
+
+第 2 步有了虚拟 CPU，第 4 步才有了驱动它们的线程。即便线程都在了，它们也可以先等着。翻到[线程暂停时执行的函数](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vcpu.rs#L331-L351)，就能看到它在等一条消息。
+
+现在读第二步 `resume_vm()`。Firecracker 给两条线程各发一个 `Resume`，等两边都回了 `Resumed`，才把实例状态写成 `Running`。[等两份回执](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vstate/vm.rs#L340-L360) · [改写状态](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/lib.rs#L527-L536)
+
+这样，第一次开机和第一课里按下「继续运行」，就能用上同一段恢复逻辑。这里的 `Paused` 是组装过程中的内部状态，用脚本在开机请求前后各查一次，通常只会看到 `Not started` 和 `Running`。
+
+### 哪一行让开机循环停下来？
+
+前面的 `Ok(vmm)` 回到了[调用它的地方](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L717-L736)。有四行值得完整地抄下来。
+
+```rust
+.map(|vmm| {
+    self.built_vmm = Some(vmm);
+    VmmData::Empty
+})
+```
+
+这里的 [`Result::map`](https://doc.rust-lang.org/std/result/enum.Result.html#method.map) 只在成功时执行花括号里的代码。第一次缺少内核，整段跳过。这次执行了，结果分给两个收件人。
+
+**给自己**，也就是 VMM 线程，留下 `Some(vmm)`。下一次检查 `while` 条件，循环结束，它把手里的 VMM 交给后面的运行逻辑。
+
+**给 API 线程**，送回 `VmmData::Empty`。这表示操作成功、没有正文要回给客户端，HTTP 层把它翻译成 [204 No Content](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/parsed_request.rs#L198-L208)。
+
+把 `Some` 和 `Empty` 放在一起读，反而容易记。**宿主手里多了一台机器，客户端收到一封空回信。**
+
+<details>
+<summary>如果只等到一个 vCPU 的回执，还能像第一次那样重试吗？</summary>
+
+假设另一个一直没回，等到超时，`resume_vm()` 返回了错误。这次 `built_vmm` 也没有变成 `Some`。光看循环条件，好像又能试一次。
+
+但此时，线程已经创建，设备也已经注册，一条 vCPU 甚至可能已经开始执行客体代码。作者在 [`inspect_err` 里](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L727-L735) 专门给这类 `Resume` 错误记下了 `fatal_error`。[循环末尾](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L452-L463) 发现这个标记，就带着错误退出。这个进程不会再等你补发开机请求。
+
+</details>
+
+## 第三次，谁说「已经开过机了」？
+
+沿着 [启动函数的返回值](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L252-L282) 往下走。Firecracker 把刚拿到的 VMM 交给了 [`RuntimeApiController`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L55-L68)，也就是运行期控制器。
+
+现在对照同一个动作在文件里出现的两个位置。
+
+| 谁收到了 `StartMicroVm` | 它做的事 |
+| --- | --- |
+| [开机前的控制器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L528-L533) | 调用 `self.start_microvm()`，试着组装并启动 |
+| [运行期控制器](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L966-L980) | 直接返回 `OperationNotSupportedPostBoot`，开机后不允许再做这件事 |
+
+所以第三次请求连检查内核的机会都没有。HTTP 层照样回了 [400，并把原因放在响应正文里](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/parsed_request.rs#L248-L259)。原来那台虚机照常运行。
+
+回到开头。假如脚本把第一次响应弄丢了，随后又收到了 400，我会先保留错误正文里的 [`fault_message`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server/mod.rs#L197-L199)，再向同一个进程发 `GET /`。[开机前](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L502-L505)和[运行期](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L845-L847)都能查到状态。写脚本时留意[状态的拼写](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/vmm_config/instance_info.rs#L7-L35)，例如 `Not started` 中间有个空格。
+
+还有一步。假如回答是 `Running`，可以让 Agent 去读第一课的 `/work/plan.md` 了吗？
+
+把刚才那两份回执找回来。签字的是两条 **vCPU 线程**。客体里的 Linux、SSH 服务和 Agent 都没有签字。官方示例在发完开机请求以后，还[单独等了两秒才连 SSH](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/getting-started.md#L369-L383)。两秒是示例选的等待时间，换个镜像就未必够。
+
+如果实际任务是读文件，我会让客体里的 Agent 在挂载好工作目录后，先回一条带本次任务编号的就绪消息。宿主在限定时间内收到了，再下发读文件的命令。这样，即使上一次开机的回信丢了，我们也知道这台机器已经能干哪件事了。
+
+<div id="notes"></div>
+
+## 课后笔记与自测
+
+合上源码，试着给下面三行各补一个主语。
+
+- `Some(vmm)` —— **开机前的控制器**拿到了 VMM，可以结束收集配置的循环。
+- `204 No Content` —— **管理 API** 告诉调用方，这次操作已成功，没有正文。
+- `Running` —— **Firecracker** 记录的虚机状态。要知道客体里的服务能不能接活，还得去问那个服务。
+
+**第一题。** 重置练习，只点「补上启动源」就得到 204。现在查状态会看到什么？回到[练习](#lab)试试。
+
+<details>
+<summary>对照源码看答案</summary>
+
+会看到 `Not started`。配置成功也会返回 [`VmmData::Empty`](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs#L617-L623)。看到 204，先问问这是哪条请求的响应。
+
+</details>
+
+**第二题。** 已经开过机了，后来又暂停。此时发 `InstanceStart` 会让虚机继续跑吗？
+
+<details>
+<summary>查看提示与答案</summary>
+
+想想谁还在接收请求。暂停后，[运行期控制器依然在工作](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/src/api_server_adapter.rs#L65-L93)，它会拒绝再次开机。要继续跑，应向 `PATCH /vm` 发送 `{"state":"Resumed"}`。可以回到[第一课的分步演示](/blog/firecracker/#walkthrough)复习。
+
+</details>
+
+**回到电脑前，花一分钟找三行代码。** 下面的命令只读源码，不用启动 KVM。找到第 437、724、978 行，按顺序解释循环为什么能继续、为什么会结束、为什么回不去了。
+
+```sh wrap
+cd ~/firecracker
+git grep -n -E \
+  'built_vmm|StartMicroVm' \
+  4c4355622 -- \
+  src/vmm/src/rpc_interface.rs
+```
+
+<div id="roadmap"></div>
+
+## 接下来怎么学
+
+第三课留一个小实验。刚才我们知道，`PUT /boot-source` 成功时，Firecracker 已经打开了内核文件。如果这时候把另一个内核文件改名，覆盖原来的路径，再按开机键，客体会启动哪个版本？
+
+整个系列暂排十二课。每次只追一个问题，读到需要动手验证的地方就多停一课。
+
+1. [虚机暂停了，谁还在回答请求？](/blog/firecracker/)
+2. 同一条开机请求，为什么只成功一次？（本课）
+3. 配好启动源后替换内核文件，启动的是哪一个？
+4. 客体的一个物理地址，落在宿主的哪里？
+5. vCPU 从第一条指令跑到哪里，才会回到 Rust？
+6. 客体写一个地址，怎么就通知了虚拟设备？
+7. 读文件时，一个块请求如何走完来回？
+8. 发往客体的数据包如何穿过 TAP 设备？
+9. 不配网卡，宿主能通过 vsock 给 Agent 发任务吗？
+10. Jailer 把 Firecracker 进程限制在什么范围里？
+11. 从快照恢复后，哪些东西还得重新准备？
+12. 把这些部件拼在一起，怎样安全地跑完一次编程任务并回收沙箱？
+
+[Linux VFS](/blog/firecracker-vfs/)、[KVM](/blog/firecracker-kvm/) 和 [VirtIO](/blog/firecracker-virtio/) 是随用随查的三篇选读。第三课之前如果只想翻一篇，可以看看 VFS 里那个换了文件名的小实验。
+
+[再开一次机](#lab) · [回第一课看架构图](/blog/firecracker/#architecture) · [全部课程](/tutor/)

@@ -18,6 +18,7 @@ tags:
   <a href="#walkthrough">分步演示</a>
   <a href="#notes">速查笔记</a>
   <a href="#quiz">自测</a>
+  <a href="/blog/firecracker-start/">第二课</a>
 </nav>
 
 你给一台正在运行的 Linux 虚机按下暂停。然后，几乎同时发出两个请求。
@@ -347,5 +348,7 @@ git show 4c4355622:tests/integration_tests/functional/test_pause_resume.py
 - **官方示例在哪里等待客体启动？** 从 [getting-started.md](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/docs/getting-started.md) 入手。找到 `InstanceStart` 后等待客体启动的步骤，想想怎样探测就绪。
 - **收到开机请求时，谁把配置变成虚机？** 从 [rpc_interface.rs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/rpc_interface.rs) → [builder.rs](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/vmm/src/builder.rs) 入手。搜索 `build_and_boot_microvm`，看清组装和开始执行的先后关系。
 - **为什么恢复动作和查询结果拼写不同？** 从 [API 定义](https://github.com/firecracker-microvm/firecracker/blob/4c4355622379786165d92128ee3c452cc8362fd1/src/firecracker/swagger/firecracker.yaml) 入手。搜索 `Resumed` 和 `Running`，对照请求与响应。
+
+接着读 [第二课｜同一条开机请求，为什么只成功一次？](/blog/firecracker-start/) 也可以先翻翻[课程表](/blog/firecracker-start/#roadmap)。
 
 [回到架构图](#architecture) · [复习速查笔记](#notes) · [其他课程](/tutor/)

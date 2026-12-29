@@ -23,6 +23,12 @@ export const TUTORS = [
       "跟着一次开机、读盘和暂停，弄懂一台 microVM。附分步演示和自测。",
   },
   {
+    href: "/blog/firecracker-start/",
+    label: "Firecracker 第二课",
+    description:
+      "三次开机，两个 400。沿着 InstanceStart 读懂配置如何变成一台虚机。",
+  },
+  {
     href: "/blog/firecracker-vfs/",
     label: "Linux VFS",
     description:
