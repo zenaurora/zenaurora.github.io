@@ -80,6 +80,15 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
     &[data-lab="kvm"] {
       form, fieldset > div { grid-template-columns: 1fr; gap: 0; }
     }
+    &[data-lab="boot"] {
+      form { grid-template-columns: 1fr; }
+      fieldset > div { display: flex; flex-wrap: wrap; gap: 0 1.5em; }
+      dd:last-of-type { color: var(--fc-io); font-weight: 550; }
+      @media (max-width: 26rem) {
+        fieldset > div { gap: 0 .65em; justify-content: space-between; }
+        label { gap: .35em; }
+      }
+    }
     label {
       display: flex;
       align-items: center;
@@ -118,6 +127,35 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
     @media (max-width: 39rem) {
       form { grid-template-columns: 1fr; }
       p { padding-inline-end: 2.5rem; }
+    }
+  }
+
+  .fc-source-map {
+    margin-block: 1.4em;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .55em .9em;
+    text-align: center;
+    font-size: var(--step--1);
+    line-height: 1.65;
+    div { min-width: 0; }
+    a, span, small { display: block; }
+    a, small { font-family: var(--font-mono); font-size: .93em; }
+    small { color: var(--prose-foreground); }
+    .fc-common {
+      grid-column: 1 / -1;
+      border-block: 1px solid var(--border);
+      padding-block: .65em;
+      background: color-mix(in srgb, var(--fc-cpu) 6%, transparent);
+    }
+    .fc-query { color: var(--fc-cpu); }
+    .fc-load { color: var(--fc-io); }
+    [aria-hidden] { font-size: 1.2em; line-height: 1.35; }
+    figcaption {
+      grid-column: 1 / -1;
+      margin-top: .55em;
+      color: var(--prose-foreground);
+      text-align: left;
     }
   }
 
@@ -223,7 +261,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
 }
 
 @media (max-width: 26rem) {
-  article[data-url="/blog/firecracker-start"] .expressive-code pre.wrap {
+  article:is([data-url="/blog/firecracker-start"], [data-url="/blog/firecracker-boot-source"]) .expressive-code pre.wrap {
     /* Leave the copy button clear of both the first and second lines. */
     --ec-codePadBlk: 1.55em;
     --ec-codePadInl: .65em;

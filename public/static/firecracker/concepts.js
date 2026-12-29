@@ -1,4 +1,4 @@
-// All three exercises are deterministic models. No VM or filesystem access.
+// These exercises are deterministic models. No VM or filesystem access.
 const kvmEvents = {
   syscall: [
     "客体程序调用 read，数据已在缓存",
@@ -27,6 +27,52 @@ const kvmEvents = {
 }
 
 const labs = {
+  boot: {
+    fields: [
+      [
+        "update",
+        "① 怎样把 OLD 换成 NEW？",
+        [
+          ["rename", "改名替换"],
+          ["write", "原地改写"],
+        ],
+      ],
+      [
+        "retry",
+        "② 再配一次启动源吗？",
+        [
+          ["skip", "不重发"],
+          ["ok", "重发成功"],
+          ["fail", "重发失败"],
+        ],
+      ],
+    ],
+    describe({ update, retry }) {
+      const current = update === "rename" ? "B" : "A"
+      const held = retry === "ok" ? current : "A"
+      const marker = held === current ? "NEW" : "OLD"
+      const note = {
+        skip: "开机时直接借用第一次配置留下的句柄。",
+        ok: "第二次配置成功，保存的句柄随之更新。",
+        fail: "第二次打开内核后，找不到指定的 initrd。整份新配置未能替换旧配置。",
+      }
+      return [
+        `加载时读到 ${marker}`,
+        [
+          ["再次配置", { skip: "未发送", ok: "204", fail: "400" }[retry]],
+          ["配置中的路径", "/kernel"],
+          ["现在打开路径", `文件 ${current} · NEW`],
+          ["开机沿用句柄", `文件 ${held} · ${marker}`],
+        ],
+        note[retry] +
+          (current === "A"
+            ? "文件 A 自己的内容已经改成 NEW。"
+            : held === "A"
+              ? "路径指向 B，旧句柄仍然指向 A。"
+              : "这次打开 /kernel 找到了 B。"),
+      ]
+    },
+  },
   vfs: {
     fields: [
       [

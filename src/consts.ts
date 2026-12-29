@@ -29,6 +29,12 @@ export const TUTORS = [
       "三次开机，两个 400。沿着 InstanceStart 读懂配置如何变成一台虚机。",
   },
   {
+    href: "/blog/firecracker-boot-source/",
+    label: "Firecracker 第三课",
+    description:
+      "内核换了，为什么还启动旧版本？沿着文件句柄读模块分工，再看三次真实的设计改动。",
+  },
+  {
     href: "/blog/firecracker-vfs/",
     label: "Linux VFS",
     description:
