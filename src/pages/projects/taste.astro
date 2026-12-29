@@ -1,126 +1,54 @@
 ---
-import { getEntry } from "astro:content"
-import type { SvgComponent } from "astro/types"
-import ArrowLeft from "@/assets/icons/arrow-left.svg"
 import ArrowRight from "@/assets/icons/arrow-right.svg"
-import MetaPage from "@/components/MetaPage.astro"
-import Layout from "@/layouts/Layout.astro"
+import TasteQuiz from "@/components/TasteQuiz.astro"
 import { questions } from "@/lib/taste"
-
-const project = await getEntry("projects", "taste")
-if (!project) throw new Error("Missing taste project")
-const { name, description, link } = project.data
-const art = import.meta.glob<SvgComponent>(
-  "/src/content/projects/taste/*.svg",
-  {
-    eager: true,
-    import: "default",
-  },
-)
-const keys = ["A", "B", "C", "D"]
-const first = questions[0]
 ---
 
-<Layout crumbs={[{ label: name, href: link }]}>
-  <MetaPage slot="head" title={name} description={description} />
-  <div class="quiz" lang="zh-CN">
-    <header>
-      <h1>{name}</h1>
-      <span class="count"
-        ><span id="position">01</span>
-        / {questions.length}</span
-      >
-    </header>
-    <div class="progress" aria-hidden="true">
-      {questions.map((_, i) => <span class:list={{ filled: i === 0 }}></span>)}
-    </div>
-    <noscript>请启用 JavaScript 后再来答题。</noscript>
-    <section id="round" aria-labelledby="prompt">
-      <div class="dishes" aria-hidden="true">
-        {questions.map(({ art: id }, i) => {
-          const Dish = art[`/src/content/projects/taste/${id}.svg`]
-          return <div hidden={i !== 0}><Dish /></div>
-        })}
-      </div>
-      <h2 id="prompt" tabindex="-1">{first.prompt}</h2>
-      <div class="choices">
-        {first.choices.map(([label, detail], i) => (
-          <button type="button" aria-pressed="false" aria-keyshortcuts={keys[i]}>
-            <span class="key" aria-hidden="true">{keys[i]}</span>
-            <strong>{label}</strong>
-            <span class="detail">{detail}</span>
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="m8 5 5 5-5 5"></path>
-              <path d="m4 10 4 4 8-8"></path>
-            </svg>
-          </button>
-        ))}
-      </div>
-      <div class="navigation">
-        <button type="button" id="previous" disabled>
-          <ArrowLeft aria-hidden="true" /><span>上一题</span>
-        </button>
-        <button type="button" id="skip">
-          跳过这题 <ArrowRight aria-hidden="true" />
-        </button>
-      </div>
-    </section>
-
-    <section id="result" aria-labelledby="profile" hidden>
-      <div class="ticket">
-        <div class="specials" aria-hidden="true"></div>
-        <h2 id="profile" tabindex="-1"></h2>
-        <p id="summary"></p>
-        <ul>
-          {questions.map(({ food }) => (
+<TasteQuiz projectId="taste" questions={questions}>
+  <section id="result" aria-labelledby="profile" hidden>
+    <div class="ticket">
+      <div class="specials" aria-hidden="true"></div>
+      <h2 id="profile" tabindex="-1"></h2>
+      <p id="summary"></p>
+      <ul>
+        {questions.map(({ food }) => (
             <li hidden>{food}<span></span></li>
           ))}
-        </ul>
-      </div>
-      <div class="actions">
-        <button type="button" id="restart">再答一次</button>
-        <button type="button" id="copy">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <rect x="8" y="8" width="12" height="13" rx="2"></rect>
-            <path
-              d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"
-            ></path>
-          </svg>
-          <span aria-live="polite">复制口味小票</span>
-        </button>
-      </div>
-      <textarea
-        readonly
-        aria-label="手动复制口味小票"
-        rows="5"
-        hidden
-      ></textarea>
-      <details>
-        <summary>查看和修改答案</summary>
-        {questions.map(({ food }) => (
+      </ul>
+    </div>
+    <div class="actions">
+      <button type="button" id="restart">再答一次</button>
+      <button type="button" id="copy">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <rect x="8" y="8" width="12" height="13" rx="2"></rect>
+          <path
+            d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"
+          ></path>
+        </svg>
+        <span aria-live="polite">复制口味小票</span>
+      </button>
+    </div>
+    <textarea readonly aria-label="手动复制口味小票" rows="5" hidden></textarea>
+    <details>
+      <summary>查看和修改答案</summary>
+      {questions.map(({ food }) => (
           <button type="button">
             {food}
             <span></span>
             <ArrowRight aria-hidden="true" />
           </button>
         ))}
-      </details>
-    </section>
-  </div>
-</Layout>
+    </details>
+  </section>
+</TasteQuiz>
 
 <script>
   import { getTicket, questions } from "@/lib/taste"
+  import { setupQuiz } from "@/lib/taste-quiz"
 
   const quiz = document.querySelector<HTMLElement>(".quiz")!
   const position = quiz.querySelector("#position")!
-  const bars = quiz.querySelectorAll(".progress span")
-  const round = quiz.querySelector<HTMLElement>("#round")!
-  const dishes = round.querySelectorAll<HTMLElement>(".dishes > div")
-  const prompt = round.querySelector("h2")!
-  const choices = round.querySelectorAll<HTMLButtonElement>(".choices button")
-  const previous = round.querySelector<HTMLButtonElement>("#previous")!
-  const skip = round.querySelector<HTMLButtonElement>("#skip")!
+  const dishes = quiz.querySelectorAll<HTMLElement>(".dishes > div")
   const result = quiz.querySelector<HTMLElement>("#result")!
   const profile = result.querySelector("h2")!
   const summary = result.querySelector("#summary")!
@@ -131,83 +59,10 @@ const first = questions[0]
   const copy = result.querySelector<HTMLButtonElement>("#copy")!
   const fallback = result.querySelector("textarea")!
 
-  let current = 0
-  let editing = false
-  let advancing = false
   let ticket = ""
-  const answers: (number | null)[] = questions.map(() => null)
+  const { edit, restart } = setupQuiz(questions, showResult)
 
-  function show(step: number) {
-    current = step
-    const done = step === questions.length
-    round.hidden = done
-    result.hidden = !done
-    bars.forEach((bar, i) => bar.classList.toggle("filled", i <= step))
-    if (done) {
-      editing = false
-      showResult()
-    } else {
-      const question = questions[step]
-      position.textContent = String(step + 1).padStart(2, "0")
-      dishes.forEach((dish, i) => {
-        dish.hidden = i !== step
-      })
-      prompt.textContent = question.prompt
-      choices.forEach((button, i) => {
-        const [label, detail] = question.choices[i]
-        button.querySelector("strong")!.textContent = label
-        button.querySelector(".detail")!.textContent = detail
-        button.setAttribute("aria-pressed", String(answers[step] === i))
-      })
-      previous.disabled = !editing && step === 0
-      previous.querySelector("span")!.textContent = editing
-        ? "返回小票"
-        : "上一题"
-    }
-    const heading = done ? profile : prompt
-    heading.focus({ preventScroll: true })
-    if (window.scrollY > 0) window.scrollTo(0, 0)
-  }
-
-  function answer(choice: number | null) {
-    if (advancing || round.hidden) return
-    answers[current] = choice
-    choices.forEach((button, i) => {
-      button.setAttribute("aria-pressed", String(i === choice))
-    })
-    advancing = true
-    window.setTimeout(() => {
-      show(editing ? questions.length : current + 1)
-      advancing = false
-    }, 220)
-  }
-
-  choices.forEach((button, i) => {
-    button.addEventListener("click", () => answer(i))
-  })
-  skip.addEventListener("click", () => answer(null))
-  previous.addEventListener("click", () => {
-    if (!advancing) show(editing ? questions.length : current - 1)
-  })
-  document.addEventListener("keydown", (event) => {
-    if (
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.repeat ||
-      round.hidden ||
-      event.isComposing ||
-      (event.target !== document.body && !round.contains(event.target as Node))
-    )
-      return
-    const index = Array.from(choices).findIndex(
-      (button) =>
-        button.getAttribute("aria-keyshortcuts") === event.key.toUpperCase(),
-    )
-    if (index >= 0) answer(index)
-  })
-
-  function showResult() {
+  function showResult(answers: (number | null)[]) {
     const { items, highlights, title, description } = getTicket(answers)
     position.textContent = `已答 ${items.length}`
     profile.textContent = title
@@ -242,15 +97,9 @@ const first = questions[0]
   }
 
   rows.forEach((row, i) => {
-    row.addEventListener("click", () => {
-      editing = true
-      show(i)
-    })
+    row.addEventListener("click", () => edit(i))
   })
-  result.querySelector("#restart")!.addEventListener("click", () => {
-    answers.fill(null)
-    show(0)
-  })
+  result.querySelector("#restart")!.addEventListener("click", restart)
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(ticket)
@@ -265,188 +114,6 @@ const first = questions[0]
 </script>
 
 <style>
-  .quiz {
-    --subtle: color-mix(
-      in oklab,
-      var(--foreground) 42%,
-      var(--muted-foreground)
-    );
-    --glaze: color-mix(in oklab, var(--primary) 35%, #518e9d);
-    --steam: color-mix(in oklab, var(--foreground) 47%, var(--background));
-    --tint: color-mix(in oklab, var(--primary) 6%, var(--background));
-    --accent: color-mix(in oklab, var(--primary) 75%, var(--foreground));
-    --line: color-mix(in oklab, var(--border) 82%, var(--foreground));
-  }
-
-  :global([data-theme="solarized-light"]) .quiz {
-    --subtle: var(--foreground);
-    --accent: color-mix(in oklab, var(--primary) 80%, black);
-  }
-
-  header,
-  .navigation,
-  .actions,
-  button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  h1 {
-    font-size: var(--step-3);
-    font-weight: 550;
-    line-height: calc(1em + var(--leading-offset));
-  }
-
-  .count {
-    font-variant-numeric: tabular-nums;
-    color: var(--subtle);
-    word-spacing: 0.18em;
-
-    span {
-      color: var(--accent);
-      font-weight: 550;
-    }
-  }
-
-  .progress {
-    display: flex;
-    gap: var(--space-3xs);
-    margin-block-start: var(--space-s);
-    span {
-      flex: 1;
-      height: 4px;
-      background: var(--border);
-      border-radius: var(--radius-full);
-    }
-    .filled {
-      background: var(--primary);
-    }
-  }
-
-  section {
-    max-width: 34rem;
-    margin-inline: auto;
-  }
-
-  .dishes {
-    margin-block: var(--space-xs) 0.2rem;
-    > div {
-      width: clamp(8rem, 23svh, 12rem);
-      margin-inline: auto;
-    }
-  }
-
-  .dishes,
-  .ticket {
-    :global(svg) {
-      width: 100%;
-      height: auto;
-    }
-  }
-
-  h2 {
-    text-align: center;
-    font-size: clamp(1.23rem, 3.6vw, 1.75rem);
-    line-height: 1.4;
-    font-weight: 600;
-
-    &:focus {
-      outline: none;
-    }
-  }
-
-  button {
-    cursor: pointer;
-    min-height: 2.75rem;
-    gap: var(--space-2xs);
-    font-size: var(--step--1);
-
-    svg {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-  }
-
-  .choices {
-    display: grid;
-    gap: var(--space-2xs);
-    margin-block: var(--space-m) var(--space-xs);
-
-    button {
-      display: grid;
-      grid-template-columns: auto 4.3em 1fr auto;
-      gap: var(--space-xs);
-      padding: var(--space-xs) var(--space-s);
-      min-height: 4rem;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      background: color-mix(in oklab, var(--background) 70%, transparent);
-      font-size: var(--step-0);
-      text-align: start;
-      transition:
-        background 120ms,
-        border-color 120ms;
-
-      svg {
-        color: var(--subtle);
-        path:last-child {
-          display: none;
-        }
-      }
-    }
-
-    .key {
-      display: grid;
-      place-items: center;
-      width: 1.8rem;
-      aspect-ratio: 1;
-      background: color-mix(in oklab, var(--muted) 58%, var(--background));
-      color: var(--subtle);
-      border-radius: var(--radius-md);
-      font-size: 0.875rem;
-      font-weight: 550;
-    }
-
-    strong {
-      font-weight: 550;
-    }
-
-    .detail {
-      color: var(--subtle);
-      font-size: var(--step--1);
-    }
-
-    button[aria-pressed="true"] {
-      background: var(--tint);
-      border-color: var(--accent);
-      .key {
-        background: var(--accent);
-        color: var(--background);
-      }
-      svg {
-        color: var(--accent);
-        path:first-child {
-          display: none;
-        }
-        path:last-child {
-          display: block;
-        }
-      }
-    }
-  }
-
-  .navigation button {
-    color: var(--subtle);
-    &:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-  }
-
   .ticket {
     margin-block-start: var(--space-l);
     text-align: center;
@@ -533,66 +200,6 @@ const first = questions[0]
     span {
       margin-inline-start: auto;
       color: var(--subtle);
-    }
-  }
-
-  @media (hover: hover) {
-    .choices button:hover,
-    .actions #restart:hover {
-      border-color: var(--line);
-      background: var(--tint);
-    }
-    .navigation button:enabled:hover,
-    details button:hover,
-    summary:hover {
-      color: var(--accent);
-      text-decoration: underline;
-      text-underline-offset: 0.2em;
-    }
-    #copy:hover {
-      filter: brightness(1.15);
-    }
-  }
-
-  @media (width < 32rem) {
-    .choices {
-      margin-block-start: var(--space-s);
-      button {
-        grid-template-columns: auto 1fr auto;
-        gap: 0 var(--space-xs);
-        padding: 0.6rem var(--space-xs);
-      }
-      .key,
-      svg {
-        grid-row: span 2;
-      }
-      svg {
-        grid-column: 3;
-        grid-row: 1 / 3;
-      }
-      .detail {
-        grid-column: 2;
-      }
-    }
-  }
-
-  @media (height < 45rem) {
-    .dishes {
-      margin-block: 0;
-      > div {
-        width: clamp(5.5rem, calc(50svh - 12rem), 9rem);
-      }
-    }
-    .progress {
-      margin-block-start: var(--space-2xs);
-    }
-    .choices {
-      gap: 0.4rem;
-      margin-block: var(--space-xs) 0.25rem;
-      button {
-        min-height: 3.25rem;
-        padding-block: 0.35rem;
-      }
     }
   }
 </style>

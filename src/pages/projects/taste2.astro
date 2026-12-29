@@ -1,0 +1,13 @@
+---
+import TasteQuiz from "@/components/TasteQuiz.astro"
+import { questions } from "@/lib/taste2"
+---
+
+<TasteQuiz projectId="taste2" questions={questions} />
+
+<script>
+  import { setupQuiz } from "@/lib/taste-quiz"
+  import { questions } from "@/lib/taste2"
+
+  setupQuiz(questions)
+</script>
