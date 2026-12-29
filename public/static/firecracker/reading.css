@@ -130,6 +130,102 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
     }
   }
 
+  .fc-memory {
+    margin-block: 1.6em;
+    padding-block: 1.2em .85em;
+    line-height: 1.55;
+    border-block: 1px solid var(--border);
+    font-size: var(--step--1);
+    .fc-ram-axis, .fc-ram-bar {
+      display: grid;
+      grid-template-columns: 3fr 1fr 1fr;
+      position: relative;
+      font: .94em/1.6 var(--font-mono);
+    }
+    .fc-ram-axis {
+      margin-bottom: .4em;
+      span:nth-child(2), span:nth-child(3) { margin-left: -.5ch; }
+      span:last-child { position: absolute; right: 0; }
+    }
+    .fc-ram-bar {
+      color: var(--fc-cpu);
+      margin-block-end: 1.4em;
+      span {
+        padding-block: .6em;
+        text-align: center;
+        background: color-mix(in srgb, currentColor 13%, transparent);
+      }
+      span:nth-child(2) {
+        color: var(--fc-io);
+        background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, currentColor 12%, transparent) 5px 7px);
+      }
+      i {
+        position: absolute;
+        inset-block: 0;
+        width: 2px;
+        transform: translateX(-1px);
+        background: var(--foreground);
+      }
+      i::after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        left: -5px;
+        width: 12px;
+        height: 9px;
+        background: inherit;
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+    }
+    .fc-ram-picks {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .6em;
+    }
+    button, input[type="text"] {
+      color: var(--foreground);
+      background: transparent;
+      min-height: 44px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    button, fieldset label, input[type="radio"] { cursor: pointer; }
+    button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+    button:hover { border-color: var(--fc-cpu); }
+    .fc-ram-address {
+      display: flex;
+      align-items: center;
+      margin-top: 1em;
+      flex-wrap: wrap;
+      gap: .3em .8em;
+    }
+    input[type="text"] {
+      flex: 1 1 9.5em;
+      min-width: 0;
+      padding-inline: .6em;
+      font: 1rem var(--font-mono);
+    }
+    input[aria-invalid="true"] { border-color: var(--fc-io); }
+    fieldset {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 1em;
+      align-items: center;
+      min-width: 0;
+      legend { float: left; line-height: 44px; }
+      label { display: flex; align-items: center; gap: .5em; min-height: 44px; min-width: 44px; }
+      input { accent-color: var(--fc-cpu); height: 1rem; width: 1rem; }
+    }
+    .fc-ram-result {
+      border-block-start: 1px solid var(--border);
+      padding-top: .85em;
+      margin-top: .25em;
+      samp { font: 550 var(--step-1)/1.5 var(--font-mono); color: var(--fc-cpu); }
+      p { margin: .4em 0 0; min-height: 3.1em; }
+      @media (max-width:39rem) { p { padding-right: 2.5rem; min-height: 4.65em; } }
+    }
+  }
+
   .fc-source-map {
     margin-block: 1.4em;
     display: grid;
@@ -261,7 +357,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
 }
 
 @media (max-width: 26rem) {
-  article:is([data-url="/blog/firecracker-start"], [data-url="/blog/firecracker-boot-source"]) .expressive-code pre.wrap {
+  article:is([data-url="/blog/firecracker-start"], [data-url="/blog/firecracker-boot-source"], [data-url="/blog/firecracker-memory"]) .expressive-code pre.wrap {
     /* Leave the copy button clear of both the first and second lines. */
     --ec-codePadBlk: 1.55em;
     --ec-codePadInl: .65em;

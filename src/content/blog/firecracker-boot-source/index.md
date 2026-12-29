@@ -19,6 +19,7 @@ tags:
   <a href="#lab">实验</a>
   <a href="#history">看提交</a>
   <a href="#design">设计练习</a>
+  <a href="/blog/firecracker-memory/">第四课</a>
 </nav>
 
 假设你把一批 Agent 沙箱的 Linux 内核从 A 升到 B。新启动的两台虚机，一台报的版本是 A，另一台是 B。
@@ -344,6 +345,6 @@ git show --stat 1abe0c97f
 
 下次读陌生项目，可以沿用这个办法。挑一个实际会变化的东西，跟着它换一次类型，再找一次真实改动，看影响传到了哪里。
 
-第四课接着读 `load_kernel` 的另一个参数 `guest_memory`。我们已经知道字节从哪个文件来。假如加载器要把它们写到客体物理地址 `0x100000`，宿主进程该往哪里写？等虚拟 CPU 来取指，KVM 又怎么找到同一块内存？
+[第四课](/blog/firecracker-memory/)接着读 `load_kernel` 的另一个参数 `guest_memory`。我们已经知道字节从哪个文件来。假如加载器要把它们写到客体物理地址 `0x100000`，宿主进程该往哪里写？等虚拟 CPU 来取指，KVM 又怎么找到同一块内存？
 
 [回到模块图](#map) · [重做文件实验](#lab) · [系列课程表](/blog/firecracker-start/#roadmap) · [全部课程](/tutor/)

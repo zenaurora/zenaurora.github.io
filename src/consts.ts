@@ -35,6 +35,12 @@ export const TUTORS = [
       "内核换了，为什么还启动旧版本？沿着文件句柄读模块分工，再看三次真实的设计改动。",
   },
   {
+    href: "/blog/firecracker-memory/",
+    label: "Firecracker 第四课",
+    description:
+      "给虚机分配 4 GiB 内存，沿着一个字节看加载器和 vCPU 怎么找到同一页。",
+  },
+  {
     href: "/blog/firecracker-vfs/",
     label: "Linux VFS",
     description:
