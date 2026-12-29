@@ -236,18 +236,18 @@ git grep -n -E \
 
 <div id="roadmap"></div>
 
-## 接下来怎么学
+## Firecracker 十二课目录
 
 接着读 [第三课｜换掉了内核文件，为什么还启动旧版本？](/blog/firecracker-boot-source/) 试着沿一个文件句柄，找出 API、资源管理和内核加载各自做了什么决定。
 
-整个系列暂排十二课。每次只追一个问题，读到需要动手验证的地方就多停一课。每读完一组，试着合上源码，画出下面这部分设计。
+从开机到回收，每三课画一张图。读到第十二课，再把这四张图拼起来，看看一条任务结束后，哪些东西必须留在虚机外面。
 
 ### 第一组｜一台虚机如何装配起来
 
 画清楚配置从哪里来、谁持有资源、谁有权改变虚机状态。
 
 1. [虚机暂停了，谁还在回答请求？](/blog/firecracker/)
-2. 同一条开机请求，为什么只成功一次？（本课）
+2. [同一条开机请求，为什么只成功一次？](/blog/firecracker-start/)（本课）
 3. [换掉了内核文件，为什么还启动旧版本？](/blog/firecracker-boot-source/)
 
 ### 第二组｜虚机如何执行指令
@@ -255,24 +255,24 @@ git grep -n -E \
 跟着一个地址穿过内存管理、KVM 和设备模型，区分谁建立映射、谁执行指令、谁处理退出。
 
 4. [给了 4 GiB 内存，为什么能读到 4 GiB 以外的地址？](/blog/firecracker-memory/)
-5. vCPU 从第一条指令跑到哪里，才会回到 Rust？
-6. 客体写一个地址，怎么就通知了虚拟设备？
+5. [KVM 已经返回了，为什么那条指令还没执行完？](/blog/firecracker-vcpu/)
+6. [同一个设备，为什么读寄存器要回 Rust，通知队列却不用？](/blog/firecracker-mmio/)
 
 ### 第三组｜不同设备如何共用一套机制
 
 把读盘、发包、传递任务画在一起，标出队列、通知和具体设备后端各自负责的部分。
 
-7. 读文件时，一个块请求如何走完来回？
-8. 发往客体的数据包如何穿过 TAP 设备？
-9. 不配网卡，宿主能通过 vsock 给 Agent 发任务吗？
+7. [磁盘读完了，客体为什么还在等？](/blog/firecracker-block/)
+8. [网卡已收包，客体怎么还没看见？](/blog/firecracker-net/)
+9. [没配网卡，宿主怎么把任务交给 Agent？](/blog/firecracker-vsock/)
 
 ### 第四组｜把虚机放进沙箱系统
 
-最后换到设计者的位置，给自己的 Agent 沙箱画出进程、权限、状态和资源回收流程，再推演一次启动失败。
+最后换到设计者的位置，给自己的 Agent 沙箱画出进程、权限、状态和资源回收流程，再把任务超时和结果到达的次序对调一次。
 
-10. Jailer 把 Firecracker 进程限制在什么范围里？
-11. 从快照恢复后，哪些东西还得重新准备？
-12. 把这些部件拼在一起，怎样安全地跑完一次编程任务并回收沙箱？
+10. [Jailer 启动了 Firecracker，自己去哪了？](/blog/firecracker-jailer/)
+11. [虚机已经暂停，快照怎么还会漏掉一次中断？](/blog/firecracker-snapshot/)
+12. [Agent 已经做完了，宿主为什么又派了一次？](/blog/firecracker-sandbox/)
 
 [Linux VFS](/blog/firecracker-vfs/)、[KVM](/blog/firecracker-kvm/) 和 [VirtIO](/blog/firecracker-virtio/) 是随用随查的三篇选读。第三课之前如果只想翻一篇，可以看看 VFS 里那个换了文件名的小实验。
 

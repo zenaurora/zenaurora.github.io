@@ -41,6 +41,54 @@ export const TUTORS = [
       "给虚机分配 4 GiB 内存，沿着一个字节看加载器和 vCPU 怎么找到同一页。",
   },
   {
+    href: "/blog/firecracker-vcpu/",
+    label: "Firecracker 第五课",
+    description:
+      "一条读指令让 vCPU 三次进出 KVM。跟着两个寄存器找出安全暂停的位置。",
+  },
+  {
+    href: "/blog/firecracker-mmio/",
+    label: "Firecracker 第六课",
+    description:
+      "读设备寄存器和通知队列走不同的路。对照 MMIO 与 ioeventfd，看看哪一步回到 Rust。",
+  },
+  {
+    href: "/blog/firecracker-block/",
+    label: "Firecracker 第七课",
+    description:
+      "跟着 4 KiB 的读请求穿过两套队列，找出客体真正能使用数据的时刻。",
+  },
+  {
+    href: "/blog/firecracker-net/",
+    label: "Firecracker 第八课",
+    description:
+      "从 TAP 到客体网卡，分别耗尽缓冲区和限流额度，看看谁会唤醒接收流程。",
+  },
+  {
+    href: "/blog/firecracker-vsock/",
+    label: "Firecracker 第九课",
+    description:
+      "不给虚机配网卡。沿一条 vsock 连接，给客体里的 Agent 送去任务。",
+  },
+  {
+    href: "/blog/firecracker-jailer/",
+    label: "Firecracker 第十课",
+    description:
+      "两台虚机用着相同的路径。沿 Jailer 的启动过程分清目录、身份和资源限制。",
+  },
+  {
+    href: "/blog/firecracker-snapshot/",
+    label: "Firecracker 第十一课",
+    description:
+      "虚机暂停了，快照仍可能漏掉一次中断。试着调换设备和 KVM 的保存顺序。",
+  },
+  {
+    href: "/blog/firecracker-sandbox/",
+    label: "Firecracker 第十二课",
+    description:
+      "读完第一行，故意丢掉回信。用 SQLite 练习处理重试、迟到的结果和沙箱回收。",
+  },
+  {
     href: "/blog/firecracker-vfs/",
     label: "Linux VFS",
     description:

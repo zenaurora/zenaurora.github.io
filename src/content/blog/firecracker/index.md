@@ -19,6 +19,7 @@ tags:
   <a href="#notes">速查笔记</a>
   <a href="#quiz">自测</a>
   <a href="/blog/firecracker-start/">第二课</a>
+  <a href="/blog/firecracker-start/#roadmap">十二课目录</a>
 </nav>
 
 你给一台正在运行的 Linux 虚机按下暂停。然后，几乎同时发出两个请求。

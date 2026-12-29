@@ -77,7 +77,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
     }
     fieldset { min-width: 0; }
     legend { font-weight: var(--font-weight-medium); }
-    &[data-lab="kvm"] {
+    &:is([data-lab="kvm"], [data-lab="vcpu"], [data-lab="mmio"], [data-lab="jailer"]) {
       form, fieldset > div { grid-template-columns: 1fr; gap: 0; }
     }
     &[data-lab="boot"] {
@@ -113,7 +113,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
       font-variant-numeric: tabular-nums;
     }
     strong { font-size: var(--step-1); font-weight: 550; }
-    &:not([data-lab="kvm"]) strong { font-family: var(--font-mono); }
+    &:is([data-lab="vfs"], [data-lab="virtio"], [data-lab="boot"], [data-lab="vcpu"], [data-lab="block"]) strong { font-family: var(--font-mono); }
     dl {
       display: grid;
       grid-template-columns: auto 1fr;
@@ -122,6 +122,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
       font-size: var(--step--1);
     }
     dt { color: var(--prose-foreground); }
+    dd { min-width: 0; }
     &[data-lab="virtio"] dd:nth-of-type(2) { color: var(--fc-io); font-weight: 550; }
     p { margin: 0; }
     @media (max-width: 39rem) {
@@ -282,6 +283,17 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
       &:first-child { background: var(--primary); color: var(--primary-foreground); }
     }
     .fc-actions { flex-wrap: wrap; }
+    &.fc-job {
+      .fc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      button:disabled { color: var(--muted-foreground); cursor: default; border-style: dashed; }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: .45em 1.2em;
+        font-size: var(--step--1);
+        margin-block: 1em 0;
+      }
+    }
     .fc-reply {
       padding-top: 1.15em;
       samp { color: var(--fc-cpu); font-size: var(--step--1); }
@@ -357,7 +369,7 @@ article:is([data-url="/blog/firecracker"], [data-url^="/blog/firecracker-"]) pro
 }
 
 @media (max-width: 26rem) {
-  article:is([data-url="/blog/firecracker-start"], [data-url="/blog/firecracker-boot-source"], [data-url="/blog/firecracker-memory"]) .expressive-code pre.wrap {
+  article[data-url^="/blog/firecracker-"] .expressive-code pre.wrap {
     /* Leave the copy button clear of both the first and second lines. */
     --ec-codePadBlk: 1.55em;
     --ec-codePadInl: .65em;

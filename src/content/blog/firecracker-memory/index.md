@@ -19,6 +19,7 @@ tags:
   <a href="#map">两条路</a>
   <a href="#history">读提交</a>
   <a href="#quiz">自测</a>
+  <a href="/blog/firecracker-vcpu/">第五课</a>
 </nav>
 
 给一台虚机配 4 GiB 内存。手上有一个客体物理地址，怎么判断这个地址上有没有一字节可读的 RAM？
@@ -333,6 +334,6 @@ cargo run --locked
 
 **留给自己的一张图。** 画出 `arch`、`VmResources`、`KvmVm`、`linux-loader` 和内核里的 KVM。给箭头标上它们交出去的东西。能把「区域范围」「持有映射的对象」「借来的区域表」「提交给内核的槽记录」分别放对位置，就可以把这页合上了。
 
-第五课回到 CPU。普通取指可以一路走到物理内存，无须每次回到 Firecracker。那在一条 vCPU 线程里，哪一行 Rust 会把执行权交出去？它下一次拿回来时，怎么知道客体刚才做了什么？
+[第五课](/blog/firecracker-vcpu/)回到 CPU。普通取指可以一路走到物理内存，无须每次回到 Firecracker。那在一条 vCPU 线程里，哪一行 Rust 会把执行权交出去？它下一次拿回来时，怎么知道客体刚才做了什么？
 
 [再查一个地址](#lab) · [回看两条路径](#map) · [系列课程表](/blog/firecracker-start/#roadmap) · [全部课程](/tutor/)
