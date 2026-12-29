@@ -57,7 +57,7 @@ article[data-url="/blog/firecracker"] prose-content {
     #architecture {
       > a { display:none; }
       .fc-lanes { display:grid; gap:1em; }
-      section { --lane:var(--fc-cpu); border-inline-start:3px solid var(--lane); padding-inline-start:1em; }
+      section { --lane:var(--fc-cpu); }
       section + section { --lane:var(--fc-io); }
       strong, small { display:block; color:var(--lane); }
       strong { font-weight:600; margin-bottom:.25em; }
