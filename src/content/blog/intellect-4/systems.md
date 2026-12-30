@@ -143,4 +143,4 @@ INTELLECT-4 的强化学习同时进行两万多次尝试，单次最长可到 4
 
 [下一篇把词表缩成 0、1、2 三个候选。保持选中 1 的概率不动，只改另外两个数。](/blog/intellect-4/replay/)
 
-[返回系列首页](/blog/intellect-4/) · [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) · [verifiers](https://github.com/PrimeIntellect-ai/verifiers)
+[返回系列首页](/blog/intellect-4/) · [报告中译，第 2.1 节训练与评测](/blog/intellect-4/report/#report-21训练与评测prime-rl) · [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) · [verifiers](https://github.com/PrimeIntellect-ai/verifiers)

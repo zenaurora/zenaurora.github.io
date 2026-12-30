@@ -1,0 +1,45 @@
+article[data-url="/blog/intellect-4/report"] prose-content {
+  :where(p, li, summary) { overflow-wrap: anywhere; }
+  :where([id]) { scroll-margin-block-start: 4rem; }
+  sup { font-size: .75em; line-height: 0; }
+  sup a { color: var(--muted-foreground); }
+  :is(td, th, p) strong { font-weight: 650; }
+
+  .i4-figure {
+    display: block;
+    background: white;
+    padding: .4rem;
+    cursor: zoom-in;
+  }
+  .i4-figure img { width: 100%; height: auto; }
+  .i4-references p { font-size: var(--step--1); line-height: 1.6; }
+  .i4-references p:target {
+    background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  }
+
+  table :is(th, td) { min-width: 5em; }
+  table :is(th, td):first-child { min-width: 8.5em; }
+  table code { white-space: nowrap; }
+  table:has(th:nth-child(6)) {
+    :is(th, td):first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--background);
+      box-shadow: 1px 0 var(--border), 5px 0 7px -3px var(--table-border);
+      min-width: min(12em, 40vw);
+      max-width: min(16em, 42vw);
+      overflow-wrap: anywhere;
+    }
+    td:not(:first-child) { white-space: nowrap; }
+    th:last-child { white-space: nowrap; }
+  }
+
+  @media (width < 37rem) {
+    :is(p, li) > math {
+      display: inline-block;
+      vertical-align: middle;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+  }
+}
