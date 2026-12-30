@@ -1,0 +1,104 @@
+article:is([data-url="/blog/intellect-4"], [data-url^="/blog/intellect-4/"]) prose-content {
+  details {
+    border-inline-start: 2px solid var(--border);
+    margin-block: 1.2em 1.6em;
+    padding-inline-start: .8em;
+  }
+  summary {
+    cursor: pointer;
+    font-size: .95em;
+    text-decoration: underline;
+    text-decoration-color: var(--muted-foreground);
+    text-underline-offset: .25em;
+  }
+  details[open] > summary { margin-block-end: 1em; }
+  math-display {
+    overflow-x: auto;
+    padding-block: .3em;
+  }
+  math-display mtd { padding-block: .2em; }
+  table {
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+  :is(th,td) {
+    min-width: 3.4em;
+    padding: .56em .68em;
+    overflow-wrap: normal;
+    line-height: 1.55;
+  }
+  th { vertical-align: bottom; }
+  [align="right"] { text-align: right; }
+  @media (width < 37rem) {
+    :is(th,td) { padding-inline: .32em; }
+    math-display { font-size: .9em; }
+    .expressive-code pre.wrap .ec-line .code { min-width: 0; overflow-wrap: anywhere; padding-right: .5em; }
+    .expressive-code pre.wrap .ec-line .ln { padding-inline: .35em; }
+  }
+}
+
+[data-i4] {
+  --ink: light-dark(#096458, #8ad5c3);
+  --rust: light-dark(#943e1d, #f5af83);
+  --wash: color-mix(in oklab, var(--ink) 9%, transparent);
+  --line: color-mix(in oklab, var(--foreground) 22%, transparent);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+  margin-block: 1.5rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--line);
+  line-height: 1.65;
+  &:empty { display: none; }
+  :is(button,select,input) {
+    font: inherit;
+    accent-color: var(--ink);
+    min-height: 2.65rem;
+    cursor: pointer;
+  }
+  :is(button,select) {
+    color: var(--foreground);
+    background: var(--background);
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    padding: .4rem .65rem;
+  }
+  :is(button,select):hover { border-color: var(--ink); }
+  :is(button,select,input):focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  button[aria-pressed="true"] { background: var(--wash); color: var(--ink); border-color: currentColor; }
+  .i4-choices { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1em; }
+  select, input { display: block; width: 100%; margin-block: .5em 1em; }
+  .i4-state > div, .i4-mean {
+    display: grid;
+    grid-template-columns: 35% 1fr;
+    gap: .7em;
+    padding: .55em .25em;
+    align-items: baseline;
+    border-bottom: 1px solid var(--border);
+  }
+  .i4-mean { grid-template-columns: 1fr auto; padding-inline: .55em; }
+  .i4-mean strong { font-size: 1.35em; }
+  .i4-command { font: .95em var(--font-mono); margin: 1em 0; }
+  .i4-command::before { content: ">>> "; color: var(--ink); }
+  .i4-result { background: var(--wash); padding: .7em .9em; margin-top: .9em; }
+  .i4-result strong, .i4-state span { color: var(--ink); }
+  .i4-state .i4-warn, .i4-warn td { color: var(--rust); }
+  .i4-strip { display: flex; gap: .32em; margin-top: .6em; }
+  .i4-strip div {
+    display: grid;
+    justify-items: center;
+    gap: .3em;
+    padding-block: .8em;
+    background: color-mix(in oklab, var(--rust) 9%, transparent);
+    border-top: 3px solid var(--rust);
+    color: var(--rust);
+  }
+  .i4-strip strong { font-size: 1.5em; font-weight: 500; }
+  .i4-strip .i4-reuse { background: var(--wash); color: var(--ink); border-color: currentColor; }
+  table :is(th,td) { text-align: center; }
+  @media (width < 31rem) {
+    .i4-choices { display: grid; grid-template-columns: repeat(2,1fr); }
+    &[data-i4="kv"] .i4-choices { grid-template-columns: 1fr 1fr 1.6fr; }
+    button { padding-inline: .25rem; }
+    table :is(th,td) { min-width: 2.7em; white-space: nowrap; }
+  }
+}
