@@ -1,0 +1,44 @@
+article[data-url="/blog/layerfs-workspace"] prose-content {
+  --ws-green: light-dark(#126457, #86dcca);
+  --ws-amber: light-dark(#934607, #ffc17b);
+  --ws-bg: color-mix(in oklab, var(--ws-green) 8%, transparent);
+  line-height: 1.85;
+  summary { color: var(--ws-green); padding-block: .5em; }
+  details {
+    border-block: 1px solid var(--border);
+    margin-block: 1em 1.5em;
+  }
+  table {
+    width: 100%;
+    line-height: 1.6;
+    :is(td, th) { min-width: 0; white-space: normal; padding: .55em .45em; }
+  }
+  [data-lfs-interleave] {
+    margin-block: 1.6em;
+    border-block: 1px solid var(--border);
+    padding: 1em 0;
+    figcaption { font: inherit; font-weight: 600; color: var(--foreground); text-align: left; }
+    .lfs-slots { display: flex; flex-wrap: wrap; gap: .5em; margin: .8em 0; }
+    button {
+      cursor: pointer;
+      color: var(--foreground);
+      font-size: var(--step--1);
+      border: 1px solid var(--border);
+      padding: .5em .75em;
+      min-height: 44px;
+    }
+    .lfs-slots button { flex: 1 1 auto; }
+    button:is(:hover, [aria-pressed="true"]) {
+      background: var(--ws-bg);
+      color: var(--ws-green);
+      border-color: currentColor;
+    }
+    .lfs-compare { color: var(--ws-amber); margin-bottom: .8em; }
+    small { display: block; color: var(--muted-foreground); font-size: var(--step--1); }
+    table { margin-block: .6em 1em; font-size: var(--step--1); }
+    td:not(:first-child) { font-family: var(--font-mono); white-space: pre; }
+    tr[data-actor="bob"] td { color: var(--ws-green); background: var(--ws-bg); }
+    tr[data-actor="stopped"] td { color: var(--ws-amber); font-weight: 600; }
+    p { margin: 0; }
+  }
+}

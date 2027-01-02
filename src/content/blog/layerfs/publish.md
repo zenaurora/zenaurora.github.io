@@ -50,6 +50,8 @@ Workspace  封存 G ─────── 新写入 G+1 ────────
 
 这张图也有[快捷路径](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/fused.rs)。适用时把 Save 尾批、绑定提示和历史提交放进同一写事务，在事务里断言绑定的 head，少读一次远端状态。构造出的对象集合要足够覆盖验证需要，因为尾批还没单独发布。若这次竞争失败，只有能确定事务没写入的情形，才可以继续走处理竞争的分支。结果未知不能这样处理。
 
+如果「读 head 的时候已经加过锁」仍然让你有点犹豫，去[选读篇的时间表](/blog/layerfs-workspace/#interleave)选 ②，再临时去掉版本检查。观察 Bob 写的 `us` 在哪一行消失。小程序把重查失败直接交还给调用者，拿它和这里的第二轮合并比较，就能看出多做这一步换回了什么。
+
 ## force 究竟放松了哪项检查
 
 这次把 Chao 的提交推迟到 Alice 临近写历史时。在 [commit_branch](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/src/history/graph/commit.rs#L123) 里找下面三段。用第 2 课读过的 `map_or` 先把当前分支表示成一个可比较的节点。

@@ -52,6 +52,8 @@ LayerFS 试着让普通程序照旧用 `open`、`read` 和 `rename`，同时让�
 
 **在给 Agent 选运行环境。** 先用 [02 历史图](/blog/layerfs/history/) 认清分支和主线，再看 [17 冲突](/blog/layerfs/merge/)、[18 发布](/blog/layerfs/branches/)、[19 谁能进挂载](/blog/layerfs/control/) 和 [20 设计评审](/blog/layerfs/review/)。带着开头那两行输出去看最后一课，试着给报告补一个足够有用的字段。
 
+**想亲手写一次 Commit。** 读完第 16 课，可以打开独立选读 [每次读写都加了锁，Bob 的修改怎么还会丢？](/blog/layerfs-workspace/)。先在页面上挪动 Bob 的提交，再用一份只依赖标准库的 Rust 程序重现这几种顺序。最后拿它去对照仓库中一个会难倒简化模型的目录删除案例。这篇不计入 20 课的阅读进度。
+
 <div id="practice"></div>
 
 ## 学到哪一步，可以把书合上讲给别人听
