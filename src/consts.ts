@@ -17,6 +17,12 @@ export const SITE = {
 
 export const TUTORS = [
   {
+    href: "/blog/layerfs/",
+    label: "LayerFS 源码课",
+    description:
+      "四个 Agent 共用一份项目。用 20 课从第一次挂载读到并发提交、冲突恢复和性能评审。",
+  },
+  {
     href: "/blog/firecracker-architecture/",
     label: "Firecracker 整体架构",
     description:

@@ -1,0 +1,143 @@
+article:is([data-url="/blog/layerfs"], [data-url^="/blog/layerfs/"]) prose-content {
+  --lfs-ink: light-dark(#126457, #86dcca);
+  --lfs-alt: light-dark(#8e490f, #f8b981);
+  --lfs-wash: color-mix(in oklab, var(--lfs-ink) 8%, transparent);
+  line-height: 1.86;
+  overflow-wrap: anywhere;
+  summary {
+    color: var(--lfs-ink);
+    padding-block: .55em;
+  }
+  details {
+    border-block: 1px solid var(--border);
+    margin-block: .9em 1.6em;
+  }
+  details[open] { padding-block-end: .5em; }
+  table {
+    width: 100%;
+    max-width: 100%;
+    line-height: 1.65;
+    :is(td, th) {
+      white-space: normal;
+      min-width: 6.2em;
+      max-width: none;
+      padding: .65em .5em;
+      vertical-align: top;
+    }
+    code { white-space: normal; }
+  }
+  table:has(th:nth-child(4)) {
+    :is(td, th) { min-width: 7.2em; }
+  }
+  table:has(th:nth-child(6)) {
+    :is(td, th) { min-width: 4.4em; font-variant-numeric: tabular-nums; }
+  }
+  pre[data-language="text"] {
+    overflow-x: auto;
+    .ec-line .code { white-space: pre; overflow-wrap: normal; }
+    .ec-line { min-width: max-content; }
+  }
+  .lfs-progress, .lfs-buttons, .lfs-caption, .lfs-options {
+    display: flex;
+    align-items: center;
+    gap: .6em 1em;
+    flex-wrap: wrap;
+    font-size: var(--step--1);
+  }
+  .lfs-progress {
+    margin-block: 1.5em 1em;
+    small, span { color: var(--muted-foreground); font-size: inherit; }
+  }
+  .lfs-progress:empty { display: none; }
+  :is(.lfs-lab, .lfs-progress) button {
+    color: var(--foreground);
+    font: inherit;
+    border: 1px solid var(--border);
+    min-height: 44px;
+    padding: .4em .85em;
+    cursor: pointer;
+    background: transparent;
+    &:hover:enabled, &[aria-pressed="true"] {
+      background: var(--lfs-wash);
+      color: var(--lfs-ink);
+      border-color: currentColor;
+    }
+    &:disabled { opacity: .42; cursor: default; }
+  }
+  .lfs-lab {
+    border-block: 1px solid var(--border);
+    padding-block: 1em;
+    margin-block: 1.25em 1.75em;
+    font-variant-numeric: tabular-nums;
+    small { font-size: clamp(.75rem, 2.8vw, .9rem); }
+    p { font-size: var(--step--1); margin-bottom: 1em; min-height: 3.8em; }
+  }
+  .lfs-caption {
+    justify-content: space-between;
+    margin-bottom: .9em;
+    strong { color: var(--lfs-ink); }
+  }
+  .lfs-options {
+    gap: .35em;
+    margin-bottom: 1em;
+    button { flex: 1; padding-inline: .2em; }
+  }
+  .lfs-buttons button:last-child { margin-left: auto; }
+  :is(.lfs-bytes, .lfs-roots) {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: .25em;
+    margin-block: .5em .75em;
+    div {
+      display: grid;
+      place-items: center;
+      color: var(--prose-foreground);
+      padding-block: .45em;
+      background: color-mix(in oklab, var(--muted-foreground) 7%, transparent);
+    }
+    b {
+      font: 500 var(--step-2)/1.65 var(--font-mono);
+      color: inherit;
+    }
+    [data-origin="4"], [data-value="12"] {
+      color: var(--lfs-ink);
+      background: var(--lfs-wash);
+    }
+    [data-origin="5"], [data-value="14"] {
+      color: var(--lfs-alt);
+      background: color-mix(in oklab, var(--lfs-alt) 9%, transparent);
+    }
+    [data-origin="end"] { color: var(--muted-foreground); }
+  }
+  .lfs-roots { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @media (max-width: 35rem) {
+    table.lfs-records {
+      display: block;
+      max-width: none;
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody, tr, td { display: block; }
+      tr { padding-block: .45em; }
+      :is(td, th) { padding: .2em .15em; }
+      td:first-child { font-weight: 600; color: var(--foreground); }
+      td:not(:first-child) {
+        display: grid;
+        grid-template-columns: 6.5em 1fr;
+        gap: .65em;
+        &::before { content: attr(data-heading); color: var(--muted-foreground); }
+      }
+    }
+    table:has(th:nth-child(6)) {
+      font-size: .76rem;
+      :is(th,td) { padding-inline: .23em; min-width: 0; }
+    }
+    .lfs-options, .lfs-buttons { font-size: .82rem; gap: .4em; }
+    .lfs-lab p { min-height: 5.6em; }
+    :is(.lfs-bytes, .lfs-roots) { gap: 2px; }
+    table:not(:has(th:nth-child(4))) :is(td, th) { min-width: 4.5em; }
+  }
+}
+.series-index .lfs-read {
+  margin-inline-start: .8em;
+  color: light-dark(#126457, #86dcca);
+  font-size: .8em;
+}
