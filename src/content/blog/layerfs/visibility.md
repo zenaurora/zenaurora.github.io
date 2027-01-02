@@ -82,6 +82,29 @@ settle(shared, tickets);
 
 B 可以在 A 收到答复之前读到新内容。发送结果即使是错误，也不能倒回去取消 B 已经看见的修改。把覆盖写换成追加一行，你就能看出重发的危险。第一行可能早在文件里了。
 
+## 内核说末尾在 3，工作区说在 5，追加到哪儿？
+
+把环境固定成 Linux 默认 FUSE，不开 writeback，普通文件描述符带 `O_APPEND`。日志原来只有 `abc`。另一个工作区加了 `XY`，我们的工作区刚刚安装了含这两个字节的合并根。内核的属性缓存已被通知过期，但客户端还没重新取长度。设下一条追加请求带来的偏移仍为 3，数据是 `!`。
+
+```text
+偏移                 0  1  2  3  4  5
+工作区当前内容       a  b  c  X  Y
+若照抄 offset=3      a  b  c  !  Y
+按当前末尾追加       a  b  c  X  Y  !
+```
+
+这个错误比「过一会儿才看见」严重。照抄旧位置会把 X 覆盖，下次提交还会把错误留进历史。看 [FUSE 的 write 回调](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/src/request/callbacks.rs#L577) 如何识别这个特例。
+
+```rust
+let append = !self.writeback && !cached && file.0 & libc::O_APPEND != 0;
+```
+
+满足条件时往下传的是 `Position::End`。可以把它读成一条还没求值的指令，「轮到我写的时候再找末尾」。owner 在同一个持锁操作中读取当时的长度并落笔。若先发 GETATTR 查到 5，再发一条固定偏移的写，两个请求之间又能挤进第三位追加者。
+
+这还只修好了工作区。内核可能已经按位置 3 放过一份缓存副本，以为新长度是 4。看[回复路径](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/src/request/mutation.rs#L134)，回报的逻辑长度 6 与 `3 + 1` 对不上，就在写回复后安排页失效。一个动作保护最终内容，另一个动作处理先前缓存的副本。
+
+现在让应用先读出 `abc`，在自己的字符串末尾拼一个 `!`，再截短重写整份文件。即使最后看到 `abc!`，上面的保护也没失灵。服务端收到的是截短和覆盖，已经看不到程序原来想做追加。显式 writeback、映射写和这个普通追加路径也要分开。[设计说明与局限](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/kernel-routes/fuse.md#writes-and-o_append)
+
 ## 旧缓存什么时候需要作废
 
 换个更刁钻的例子。A 刚刚查过 `notes`，得知它不存在。B 在另一个工作区创建了 `notes` 并提交。A 又查一次仍找不到。你会先怀疑 60 秒 TTL 吗？
@@ -94,6 +117,21 @@ B 可以在 A 收到答复之前读到新内容。发送结果即使是错误，
 ## 能把哪些程序直接搬进来
 
 先看程序依赖什么。[支持边界](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/requests/unsupported.rs)包括普通文件、目录、符号链接，也能让多个名字硬链接到同一个对象。FIFO、设备、socket 节点以及换成其他 uid/gid 会被拒。rename 支持普通替换和 no-replace，exchange 和 whiteout 标志不在支持范围。FUSE 的 xattr、远程锁、fallocate、copy_file_range 等可以得到 ENOSYS。内核有时会回退成普通读写或本地处理。尤其是锁，单机测试通过不能证明跨机互斥。
+
+<div id="crash"></div>
+
+## 面试官只说「进程挂了」，先补齐一个主语
+
+固定同一次写。假设这 9 个字节已经被工作区接受，客户端没有其他未交付的缓冲。每行都从独立的一次运行出发。
+
+| 在什么时刻停掉谁 | 仍握着 12 的地方 | 能向另一个人承诺什么 |
+| --- | --- | --- |
+| 提交前，写文件的程序崩溃，挂载与服务继续工作 | Workspace 的 Overlay | 同一挂载可以继续使用。新挂载从旧分支开始 |
+| 提交前，管理这个 Overlay 的 daemon 消失 | 临时文件即使残留，也缺少可靠的完整运行状态 | 不能承诺找回这一次私有修改 |
+| Store 已确认提交，只结束调用者 | 分支已经引用新根 | 可以用已知提交或 attempt 查历史，另查本地安装状态 |
+| SQLite Normal 提交已返回，随后整机断电 | 取决于当时已同步的日志与设备 | 恢复后要重新确认。成功回包本身不足以保证最新结果还在 |
+
+反过来问，对方若只拿出了一个成功的 `fsync`，能填哪一行？连第三行的前提都还没有。至少还要知道 Commit 是否发生、数据库用的是什么同步策略。
 
 现在可以答复要卸载的同事了。应用退出后，daemon 还可以持有那份 12。此时结束工作区会丢掉未提交的私有状态。先完成工作区提交，再从 blue 读回，才有一份能让其他挂载继续使用的历史。
 

@@ -93,6 +93,29 @@ PREFIX 不要求 C′ 的开头等于 C，也没有按文本行做 diff。它允
 
 反过来沿 [Reader](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-storage/src/read/objects.rs) 走。先批量取定位，核对可见范围、包目录、组和记录边界。小包或密集读取可以取整包，稀疏读取只拿完整组。若遇 PREFIX，先走到独立基底，逐层还原。重建规范头，检查长度、角色，最后按期望 ID 认证。[PackCache](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-storage/src/pack/cache.rs) 能复用已经读过的实体，也要防止同一数值 pack id 悄悄换成另一份描述或字节。只拿了部分组时尤其不能假设整包已经验证过。
 
+<div id="storage-case"></div>
+
+## 依次改名、改字节、重打包，哪一个 ID 必须变
+
+回到上一课的硬链接。假设文件大到已经分块，下面只盯住 `C` 所在的部分，暂时遮住目录页、时间戳和其他块。把一张纸分成四栏，每做一步，先猜哪一栏需要擦掉重写。
+
+| 做完这一步 | 目录中的一条绑定 | 文件身份 | 文件内容 | 这块的物理位置 |
+| --- | --- | --- | --- | --- |
+| 起点 | limits → 42 | (S,42) | 根 F 含 C | 包 P |
+| 仅改名 | quota → 42 | (S,42) | 仍是 F 和 C | 仍在 P |
+| 原位改一字节并提交，假设正好只换一块 | quota → 42 | (S,42) | 新根 F′ 含 C′ | 假设新包 Q，C′ 借 C 解码 |
+| 假想的整理方案把 C′ 独立编码进新包 | quota → 42 | (S,42) | 仍是 F′ 和 C′ | 新包 R |
+
+第一行到第二行，**整棵文件系统的根**要反映名字变化，即使文件内容根不动。第三行到第四行，设想连整棵文件系统都原封不动。定位表必须切换，所有引用 C′ 的父对象却不用重写。把物理偏移写进文件映射会怎样？一次整理就能改掉父页的字节，沿途一直改到根，连历史引用的树也会受牵连。
+
+### 第三行只读一个字节要搬多少
+
+给出一组教学条件。读者已经知道目标块，Q 和 P 各需取一个 16 KiB 组，走按组读取，C 是独立记录，两组都冷。只算存储端返回的组体，这次至少搬了 32 KiB。重复读同一个字节，若两组仍驻留，这笔新增流量可以降到零。两次都只向应用交付 1 字节。比较 PREFIX 和 FULL 时，我会同时记冷读的组数、实际传输字节、解码链深和热读命中情况。用总包长除以请求长度很容易算错。
+
+再看 [PackCache::get 和 remove](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-storage/src/pack/cache.rs#L97) 的返回类型。前者给 `Option<&Arc<Vec<u8>>>`，后者能移出一个 `Arc<Vec<u8>>`。如果调用者克隆了 Arc，缓存移除条目时会扣掉 `retained_bytes`，原分配却可能依旧活着。控制这一个计数也没有给解码缓冲、元数据或整个进程设上限。
+
+同一个文件里还有个很适合做代码评审的函数 [peek_group](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-storage/src/pack/cache.rs#L273)。它省掉了描述符核对，拿到的内容只用来猜下一步可能需要哪些组。若有人想省掉后面的正式读取，直接把它交给解码器回用户，先让他指出，**到底在哪里核对了这次要求的包和手上这份缓存属于同一份描述**。
+
 ## 一次成功的 Save 能证明旧副本完好吗
 
 [exact_reuse_trust.rs](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-storage/tests/save/exact_reuse_trust.rs#L64) 给了一个干净的反例。已有 ID、长度和角色都对，物理副本后来坏了。再次 Save 正好走精确复用，连旧包都不必读。这一步能成功。直到真正去读，认证才发现问题。

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="715" viewBox="0 0 860 715" role="img" aria-labelledby="title desc">
+  <title id="title">两次读 result.txt，为什么只有一次找到文件</title>
+  <desc id="desc">左路是挂载中通过内核、VFS 与工作区读取未提交的私有内容。右路是文件 API 直接读取分支已有的根。显式提交才把私有内容带进共享历史。</desc>
+  <style>
+    text { font: 20px 'PingFang SC','Noto Sans CJK SC','Microsoft Yahei',sans-serif; fill:#203332 }
+    .h { font-weight:650; font-size:24px }
+    .k { font-weight:650; font-size:21px }
+    .code { font: 19px ui-monospace,Menlo,Consolas,monospace }
+    .s { font-size:17px; fill:#485a5a }
+    .green { fill:#006b59 }
+    .blue { fill:#315799 }
+    .rust { fill:#974117 }
+    .line { fill:none; stroke:#526b69; stroke-width:2.3; marker-end:url(#arr) }
+    .dash { stroke-dasharray:7 5 }
+    .n { fill:#fff; stroke:#c4d2cd; stroke-width:1.5 }
+    .g { fill:#e2f3ec; stroke:#95cdbf; stroke-width:1.6 }
+    .b { fill:#e9effc; stroke:#afc1e9; stroke-width:1.6 }
+    .o { fill:#fff0dd; stroke:#eac09b; stroke-width:1.6 }
+    .thin { stroke:#ccdad5; stroke-width:1.5 }
+  </style>
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6.5" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0L7 3.5L0 7Z" fill="#526b69"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" rx="16" fill="#f7faf8"/>
+
+  <text x="32" y="44" class="h">同一条分支 blue，两个读取入口</text>
+  <text x="32" y="78" class="s">刚写完 result.txt，还没提交。沿两边的箭头往下找，谁看过私有修改？</text>
+  <g text-anchor="middle">
+    <rect x="32" y="108" width="370" height="72" rx="10" class="g"/>
+    <text x="217" y="138" class="k green">普通程序</text>
+    <text x="217" y="164" class="code">cat result.txt</text>
+    <rect x="458" y="108" width="370" height="72" rx="10" class="b"/>
+    <text x="643" y="138" class="k blue">CLI / Node</text>
+    <text x="643" y="164" class="code">file read … blue /result.txt</text>
+    <path class="line" d="M217 180v32"/>
+    <path class="line" d="M643 180v32"/>
+    <rect x="32" y="214" width="370" height="74" rx="10" class="n"/>
+    <text x="217" y="244" class="k">执行程序的内核</text>
+    <text x="217" y="271" class="s">Linux FUSE 或 macOS NFSv3</text>
+    <rect x="458" y="214" width="370" height="74" rx="10" class="n"/>
+    <text x="643" y="244" class="k">API 与 control</text>
+    <text x="643" y="271" class="s">检查参数，按 Home 记录决定执行位置</text>
+    <path class="line" d="M217 288v32"/>
+    <path class="line" d="M643 288v32"/>
+    <rect x="32" y="322" width="370" height="74" rx="10" class="n"/>
+    <text x="217" y="352" class="k">daemon 中的协议适配器</text>
+    <text x="217" y="378" class="s">VFS 通过 RequestServices 发起访问</text>
+    <rect x="458" y="322" width="370" height="74" rx="10" class="n"/>
+    <text x="643" y="352" class="k">Store service</text>
+    <text x="643" y="378" class="s">将 blue 解析为一个已保存的节点</text>
+    <path class="line" d="M217 396v32"/>
+    <path class="line" d="M643 396v32"/>
+    <rect x="32" y="430" width="370" height="96" rx="10" class="g"/>
+    <text x="217" y="462" class="k green">Workspace 的有效视图</text>
+    <text x="217" y="490">私有 Overlay ＋ 已绑定的根</text>
+    <text x="217" y="514" class="s">缺少基底事实时，释放工作区锁再读 Store</text>
+    <rect x="458" y="430" width="370" height="96" rx="10" class="b"/>
+    <text x="643" y="462" class="k blue">Store 的已提交视图</text>
+    <text x="643" y="490">节点 → 文件系统根 → 目录项</text>
+    <text x="643" y="514" class="s">这里没有查询任何一个挂载的 Overlay</text>
+    <path class="line" d="M217 526v30"/>
+    <path class="line" d="M643 526v30"/>
+    <text x="217" y="590" class="h green">找到 passed</text>
+    <text x="643" y="590" class="h blue">找不到这个名字</text>
+    <rect x="32" y="623" width="796" height="65" rx="10" class="o"/>
+    <text x="430" y="650" class="k rust">要改变右边的答案，还要发起一次 workspace commit</text>
+    <text x="430" y="675" class="s">捕获私有改动 → 构造并保存对象 → 推进分支 → 本地安装</text>
+  </g>
+</svg>

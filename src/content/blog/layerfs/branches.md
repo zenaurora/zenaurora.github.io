@@ -126,11 +126,48 @@ CREATE UNIQUE INDEX init_host_file_identity ON init_host_file(operation_id,devic
 
 收尾涉及清理采集行、完成 Save、记录名字提示，在事务里建立创世 Layer 和初始记录。新 SQLite 文件需要交接时能独占执行 TRUNCATE checkpoint、关闭并 seal，再按 manifest 安装。[给已有 Store 增加项目](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-project/src/store/live.rs) 走活跃会话，不能把所有人共用的库关掉换一份。PG 用数据库 schema。
 
+## 两个同样大的项目，fork 一定一样快吗
+
+现在给你两份 20 GiB 项目。甲只有一个创世 Layer，直接从它 fork。乙已经合并过许多次，要从历史深处的一条第二父分叉。哪个步骤会因为那 20 GiB 变大？哪个步骤更在意那条历史？
+
+打开 [fork_reads](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/src/history/graph/branch.rs#L545) 看它打算向数据库要什么。共同部分包括 stack、GC 相关的门禁、新分支名和 ID 是否可用。接下来出现一个很有用的 `match`。
+
+```rust
+ForkSource::Layer(layer) => reads.push(ask_layer(layer)),
+ForkSource::Commit { branch, commit } => {
+    reads.extend([ask_branch(branch), ask_commit(commit), line(commit)]);
+}
+```
+
+从 Commit 出发，连它的历史线索也一起要了。还得证明目标属于允许的来源，处理相应的祖先关系。把 20 GiB 的文件内容再复制一遍根本不在这张清单里。反过来，零拷贝也推不出每次都只查一条记录，或者所有历史的延迟都是一个常数。
+
+我会这样拆一条性能报告里的「创建环境很慢」。
+
+1. 先增加大文件的字节数，固定条目数和历史形状。分别给 Init、fork、首次打开这些文件计时。
+2. 把字节数固定住，改成大量小文件，仍分三段看。首次遍历全部目录要解析许多绑定，这笔账很容易被算在 fork 头上。
+3. 再固定同一份文件树，让来源从最新 Layer 换成远处的合并祖先。只比较分叉调用，并记录查询批次。在这里才容易看清历史索引的贡献。
+
+如果计时器从 `project init` 开始，到编译器读完全部源码才停，得到的是拿到可用环境的总时间。它对使用者很重要，却没单独回答分叉的实现有没有按文件字节量做复制。
+
 ## 最后确定去哪里看日志
 
 [支持表](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/SUPPORT.json) 把两类 Store 分开。SQLite 数据库文件要由所在机器的内核协调。文件在另一台受管机器上，调用通过那里的 worker 办理，导入本机目录还要运送条目和字节。PostgreSQL 的普通直连路径由调用者侧连库，Sandbox 里的命令可能跑在另一处。
 
 再看[本机 worker](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/crates/layerfs-store/src/admin/host_worker/postgresql.rs)。适用的有界读取、文件写和部分历史修改还能走调用者机器上的常驻 host worker。PG 路径要核对 login_revision、主机状态和请求条件。支持表的 `in_process` 交代了执行侧，不能据此断言每条 CLI 都由当前短命进程直连。路线要在发送前选好，不能因为一次修改的回复丢了就换条路再发。
+
+### 把数据库放远一点，第一次读取会慢在哪
+
+假设一次数据库网络往返要 40 ms，链接已经建好。调用者只想从 `side` 读一个很短的文件。先检查池里连接还能不能代表这份 Store，再取历史上下文，若这两次往返必须串行，光等网络就约 80 ms。缩小文件到一个字节也救不了这 80 ms。
+
+有些判断的**结果**依赖前一个检查通过，**提问**却可以提前。当前 [PG 会话的首读优化](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/store/postgresql.md#L96)在语句已准备好等条件下，把检查和第一次读取放进同一轮通信。检查仍然决定能否使用这个会话。按刚才的模型，这一段有机会少等 40 ms。后续目录页、文件对象和冷连接的成本都另算。
+
+去 [context_statement](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/src/history/graph/branch.rs#L267) 认一下参数。`Main` 和具名分支可以用同一条查询，前者的名字参数为空，后者带上实际名字。指定节点则按 Commit 和 Layer 分开传 ID。再去看 [Answered::is](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/src/backend/postgresql/session/first.rs#L231)。
+
+```rust
+self.text == sql && self.params == params
+```
+
+如果删去后半句，`join` 和 `side` 可能使用同一份查询文本，却选中了完全不同的树。即使两项都相等，这个提前拿到的答案也只供本次首读使用。把它跨调用留作缓存，会在分支推进后答出昨天的值。这恰好把第 2 课的历史问题和一次看似纯性能的 Rust 改动连在了一起。
 
 回到最初的 `side`。这条命令没带源目录，也无须把合并后的文件再拆开。它只要证明 W 是 join 历史里可选的起点，再写入一条指向 W 的分支记录。这就解释了为什么既能沿第二父分叉，又不会带上 east.txt。
 

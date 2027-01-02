@@ -90,6 +90,28 @@ daemon 的 [roster](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb
 
 复制的只有空表结构。项目依赖还在共享的不可变根里。用硬链接替代这次复制会怎样？第一个写者直接把另一工作区也在用的 inode 改了。这里恰好是我们希望两份文件彻底分开的地方。
 
+### 给这次选型找四个对手
+
+把需求固定住，才方便比较。一个 Agent 正在解压 8 万个依赖文件，另一个刚打开空工作区。前者要按目录续读、跨目录改名、在提交期间继续写，失败的 CREATE 还得撤回句柄。两边都允许在 daemon 崩溃时丢掉未提交状态。
+
+| 试着这么做 | 能省下什么 | 请在纸上补完这一处 |
+| --- | --- | --- |
+| 纯内存 `HashMap` | 点查和插入路径短，免去 SQLite 连接和文件 | 怎样稳定地按名字从上次位置续读？加有序索引以后，怎样一起回滚？8 万项都常驻时由谁限额？ |
+| 每人一个原生临时目录 | 目录操作、打开文件的寿命能借用宿主内核 | 基底里还有未落地的名字，删掉其中一个如何防止它重现？怎样冻结旧内容给提交，同时允许原 fd 继续写？ |
+| 共用一份 SQLite，每个键加 Workspace ID | 少了很多文件和连接，便于统一管理 | 两个互不相干的 CREATE 还能同时进入写事务吗？一个长期占住写者时，另一个人的延迟会怎样？ |
+| 用 RocksDB 实现有序键值表 | 可以按访问模式直接设计键的前缀和顺序 | 请写出「目录、名字、代」和「inode、代、偏移」两套键，说明一次覆盖式 rename 需要原子检查并修改哪些键，还要协调哪个内存对象 |
+| 现有的独立 SQLite | 每个工作区能独立写，多张有序表共享一次本地事务 | 仍要处理模板、连接、文件清理和 `OpenState` 回滚。没人替整个 daemon 管住资源总量 |
+
+假如只做几十个点查、整个工作区有严格的小上限，我愿意先试内存表。要是业务要求重启后原地续写，眼前五个方案都得重新回答「崩溃时还有哪些东西只存在内存里」。特别是刚才的句柄 9，换一套数据库并不会让内核与服务进程自动达成新协议。
+
+### 为什么把并发数调到一万不算容量设计
+
+在 [OwnerConfig](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/owner/jobs.rs#L18) 能看到默认值 16。再走到 [daemon 的启动点](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-daemon/src/application/startup/lifecycle.rs#L126)，实际传入的是 `DaemonLimits.namespaces`。前一个数是库默认值。达到所配置的准入上限后，新工作区可能拿到 `AdmissionFull`。
+
+再读[资源限制表](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/overlay/README.md#L192)。一个写窗口限制的是一次 job 处理多少字节。另有一种增长根本不需要写字节。让每个 Agent 遍历许多文件，内核暂时不归还 lookup 引用。按文档对仅保留 lookup 的一行连树开销约 50 字节的估计，每个工作区 2 万个这样的引用，一万份就是约 100 亿字节，约 9.3 GiB。这里还没算一页用户数据。
+
+所以我会分开数已挂载数量、活跃任务数量和未归还引用。前两项相同，两批任务一批顺序读一个大文件，一批反复扫目录，内存曲线可能很不一样。等到 [FORGET](/blog/layerfs/mounts/) 到达，第二批才有机会放掉这些引用。
+
 ## 同样用 SQLite，为什么这份可以关掉同步
 
 比较[启动配置和读回检查](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-overlay/src/backing/profile.rs)。设置 PRAGMA 以后，代码会再问连接实际生效的值，不符合就拒绝。Mac 上应用请求 WAL 却得到 delete 的情况，已经说明了「发出去」和「已生效」的距离。

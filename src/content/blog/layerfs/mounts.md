@@ -82,6 +82,25 @@ if owner != self.owner {
 
 这个项目还为接收循环付了一笔固定成本。[Cargo 清单](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/Cargo.toml)把 fuser 0.18.0 固定在 fork 的 `7393bca0`。[变更说明](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/kernel-routes/fuse.md)里有负时间戳修正、观察各接收循环启动与退出的接口，以及 INIT 之后按 `max_write + 4096` 分配缓冲。协商到 128 KiB，每个循环约 132 KiB。要估算 8 个循环的这部分开销，算 `8 × 132 KiB` 就行，文件有 2 GiB 也不会让这个乘数变大。
 
+## NFSv3 常被称为无状态，为什么这里还要一张表
+
+保持导出不变。内核先拿到 42 的句柄，过了很久再发 READ。假设服务端为了控制内存，已经回收了 42 的查找引用。句柄的长度、版本、owner 和 tag 都还对。够了吗？
+
+[Kernel::decode](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-nfs/src/kernel/references.rs#L17) 在 `self.handles.decode(handle)` 成功之后，还要做这一步。
+
+```rust
+self.held_reference(serial)?;
+Ok(serial)
+```
+
+同一导出内，协议客户端可以直接拿句柄继续提问，服务端却要向下面那套有引用生命周期的 VFS 负责。NFS 适配器替它保管发出去的 serial 对应的引用、隐式描述符和目录父子信息。已经有了引用就更新使用记录。被收走的则尝试重新确认。
+
+假设表里最后记住的是 `(7, limits.txt) → 42`。文件搬走，又有人在原地创建了 108。看 [found_again](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-nfs/src/kernel/references.rs#L61) 中的 `Ok(found) if found == serial`。只查到同名文件还不够，必须仍是 42。名字不再对应就丢掉那条旧线索，继续走恢复路径。否则一次缓存淘汰就会把客户端的旧句柄悄悄接到陌生文件上。
+
+这也适合回答「统一用一种协议会不会更简单」。我会先分开算部署成本和维护成本。在 macOS host 上，[当前实现](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/kernel-routes/nfs.md)能直接用系统已有的 NFS 客户端，代价是项目自己处理 RPC、XDR、引用恢复和 AppleDouble。Linux 上 FUSE 能取得内核显式归还引用的通知，也要维护协商、失效和特定版本的 fuser。若只面向受控 Linux 环境，我会优先评估一条 FUSE 路线。若要求用户在现有 Mac 上直接挂载，就得把客户端依赖和安装条件一起算进去。这是根据实现给出的选型判断，仓库支持矩阵本身无法证明哪一条更快。
+
+比较时可以固定同一棵树，分别安排冷目录遍历、热文件重复打开、并行修改后安装新根。记录实际进用户态的请求数和每次往返耗时。直接拿一台 Mac 跟另一台 Linux 机器上的 `cat` 秒数相减，协议、内核、存储和缓存状态全变了。
+
 ## 下断点前查这张表
 
 这张表来自 [support.rs](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/crates/layerfs-machine/src/table/support.rs) 生成的 [SUPPORT.json](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/SUPPORT.json)。backend 描述 Sandbox 怎么运行。显式 `workspace mount --host` 跳过 Sandbox。

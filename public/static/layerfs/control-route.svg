@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="732" viewBox="0 0 860 732" role="img" aria-labelledby="title desc">
+  <title id="title">控制端到 Linux Sandbox 的三条路线</title>
+  <desc id="desc">示意 macOS 上调用 Docker 内的 worker。Worker 为工作区发控制请求给 daemon，执行程序由 Sandbox runtime 启动。程序的文件调用通过 FUSE 交给 daemon。直接文件读取则通过 Store service 访问 SQLite Store。</desc>
+  <style>
+    text { font: 20px 'PingFang SC','Noto Sans CJK SC','Microsoft Yahei',sans-serif; fill:#203332 }
+    .h { font-weight:650; font-size:24px }
+    .k { font-weight:650; font-size:21px }
+    .code { font: 19px ui-monospace,Menlo,Consolas,monospace }
+    .s { font-size:17px; fill:#485a5a }
+    .green { fill:#006b59 }
+    .blue { fill:#315799 }
+    .rust { fill:#974117 }
+    .line { fill:none; stroke:#526b69; stroke-width:2.3; marker-end:url(#arr) }
+    .dash { stroke-dasharray:7 5 }
+    .n { fill:#fff; stroke:#c4d2cd; stroke-width:1.5 }
+    .g { fill:#e2f3ec; stroke:#95cdbf; stroke-width:1.6 }
+    .b { fill:#e9effc; stroke:#afc1e9; stroke-width:1.6 }
+    .o { fill:#fff0dd; stroke:#eac09b; stroke-width:1.6 }
+    .thin { stroke:#ccdad5; stroke-width:1.5 }
+  </style>
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="6.5" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0L7 3.5L0 7Z" fill="#526b69"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" rx="16" fill="#f7faf8"/>
+
+  <text x="29" y="42" class="h">在 Mac 发出命令，在 Linux 打开文件</text>
+  <text x="29" y="75" class="s">示例选用 Docker、namespaces 和位于这台 Linux Machine 的 SQLite Store。</text>
+  <rect x="28" y="100" width="804" height="92" rx="12" class="b"/>
+  <text x="48" y="134" class="k blue">macOS 调用端</text>
+  <text x="48" y="167">CLI / Node → API 检查 → control 读取 Home 中的机器、项目和路由记录</text>
+  <path d="M430 192v72" class="line"/>
+  <text x="448" y="223" class="s">送到机器 worker 的请求</text>
+  <rect x="28" y="238" width="804" height="462" rx="16" fill="none" stroke="#92a7a1" stroke-width="1.8" stroke-dasharray="6 5"/>
+  <text x="47" y="267" class="s">Linux Machine</text>
+  <g text-anchor="middle">
+    <rect x="73" y="275" width="714" height="59" rx="10" class="b"/>
+    <text x="430" y="311" class="k blue">machine worker · 根据操作选择接收者</text>
+    <path d="M177 334v71" class="line"/>
+    <path d="M430 334v71" class="line"/>
+    <path d="M683 334v71" class="line"/>
+    <text x="177" y="373" class="s">① exec</text>
+    <text x="430" y="363" class="s">② mount / commit</text>
+    <text x="430" y="386" class="s">经 Bridge 控制通道</text>
+    <text x="683" y="373" class="s">③ file read</text>
+    <rect x="63" y="407" width="228" height="86" rx="10" class="g"/>
+    <text x="177" y="440" class="k green">Sandbox runtime</text>
+    <text x="177" y="471" class="s">启动 shell 和编译器</text>
+    <rect x="316" y="407" width="228" height="86" rx="10" class="o"/>
+    <text x="430" y="440" class="k rust">daemon</text>
+    <text x="430" y="471" class="s">管理挂载、Overlay 和提交</text>
+    <rect x="569" y="407" width="228" height="86" rx="10" class="n"/>
+    <text x="683" y="440" class="k">Store service</text>
+    <text x="683" y="471" class="s">直接读已保存的历史</text>
+    <path d="M177 493v95" class="line"/>
+    <text x="177" y="545" class="s">程序调用 open / write</text>
+    <rect x="63" y="590" width="228" height="77" rx="10" class="g"/>
+    <text x="177" y="621" class="k green">Linux 内核</text>
+    <text x="177" y="648" class="s">FUSE 请求</text>
+    <path d="M291 627h66V495" class="line"/>
+    <text x="314" y="573" class="s">④</text>
+    <path d="M494 493v95" class="line"/>
+    <path d="M683 493v95" class="line"/>
+    <text x="494" y="545" class="s">基底读取、发布</text>
+    <text x="683" y="545" class="s">读取</text>
+    <rect x="405" y="590" width="392" height="77" rx="10" class="b"/>
+    <text x="601" y="621" class="k blue">同一份 SQLite Store</text>
+    <text x="601" y="648" class="s">不可变对象、定位和历史</text>
+  </g>
+</svg>

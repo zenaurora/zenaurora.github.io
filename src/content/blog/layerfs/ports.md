@@ -115,6 +115,38 @@ drop(base);
 
 为什么要连反方向的等待也防着？设 reader 池只剩最后一份。A 拿着它等工作区锁，B 拿着工作区锁等 reader。现在谁也没法往前走。把两段占用分开，既能让上图的改名及时完成，也不会形成这条等待环。
 
+## 返回 Future 的函数，工作可能在哪一行已经做完了？
+
+把前面的 `wait(self.services.observe_visit(...))` 展开。遇到一串 Rust 包装类型，先从最里面想。这次要拿到一个 T，工作可能失败，实现类型对调用者隐藏，计算期间还可能借用请求。于是有了[这行别名](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/ports/mount.rs#L24)。
+
+```rust
+pub type ServiceFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, ServiceError>> + Send + 'a>>;
+```
+
+- `'a` 给借用划出范围。一个借用了 `&self` 的服务调用不能凭空变成能在任意时刻执行的 `'static` 任务。
+- `dyn Future` 把不同实现返回的具体状态机藏起来，`Box` 给这个大小不固定的目标一个有固定大小的指针。`Pin` 让调用者可以按 Future 要求安全地轮询，即使目标不能随意移动。
+- `Send` 允许把满足生命周期要求的 future 交给其他线程。到底有没有交出去，要看调用现场。
+
+现在看 daemon [FilesystemPort::call](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-daemon/src/ports.rs#L90) 末尾。只一行。
+
+```rust
+ready(self.run(command, gated))
+```
+
+换成两句完全等价的写法，执行顺序就藏不住了。
+
+```rust
+let answer = self.run(command, gated);
+ready(answer)
+```
+
+正常的 `observe_visit` 这条路径在构造 ready future **之前**已经执行了 job。`self.run` 在调用线程上做 fence 检查、调用闭包、把结果连同需要保活的工作区引用装进 `ServiceReply`。`FnOnce` 允许闭包把捕获的 visit 移进去，类型只要求它能调用一次。它没有给数据库提供「恰好一次」的故障保证。
+
+再换一行，设想改成 `Box::pin(async move { self.run(command, gated) })`，同时给闭包补齐必要的生命周期和 `Send` 约束。现在工作要等到第一次 poll 才开始。若创建完 future 就丢弃，前一种写法可能已经留下效果，后一种连闭包都没进去。这是对比用的假设实现。
+
+[wait](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/ports/wait.rs#L25) 对 `Ready` 直接返回，遇到 `Pending` 则停放当前线程，等唤醒再 poll。因此性能分析也要找对起点。如果只量第一次 poll 到返回的时间，连最慢的那次 owner job 都可能完全漏掉。
+
 ## 循环什么时候不能再转一圈
 
 `Needs` 只表示判断所需的信息不全。`supply` 真读坏了，代码沿 `failed_base_read` 返回。已经做完一次修改却丢了回包，更没有理由从头再做一遍。

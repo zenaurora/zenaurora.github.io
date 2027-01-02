@@ -122,6 +122,67 @@ FUSE 的 offset 依附打开目录的枚举状态。[NFS 的 cookie](https://git
 读 [cookies.rs 的三个例子](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-nfs/tests/export/cookies.rs#L134)，分别让旧描述符关闭、让缓存忘记 cookie、传入从未发出的值。前两种仍有可能根据目录和名字找回位置。最后一种若悄悄按 0 重列，客户端就可能收下一批重复条目，应该允许拒绝这种续读。
 
 最后留意表里的一个空缺。NFS 可以在 READDIRPLUS 带上更多属性。同一个 VFS 端口也能表达这些信息。但换到这个版本的 [FUSE readdirplus 回调](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/src/request/callbacks.rs#L681)，它直接走 absent 拒绝分支。下断点时先认清入口，才知道这次究竟有哪段共享代码会被调用。
+<div id="one-byte"></div>
+
+## 十分钟白板题，把一次 pwrite 追到一次发布
+
+这次刻意换掉编辑器，去掉临时文件和 rename。Linux FUSE 挂载，关闭 writeback，文件已存在，串行操作。起点是 main 的 L0，blue 刚从 L0 分出，工作区打开在 blue。假设只有这一份文件改了，所有操作成功，走普通提交路径。
+
+```rust
+use std::fs::OpenOptions;
+use std::io;
+use std::os::unix::fs::FileExt;
+
+fn change_limit(path: &std::path::Path) -> io::Result<()> {
+    let file = OpenOptions::new().write(true).open(path)?;
+    file.write_all_at(b"2", 7)
+}
+```
+
+`write_all_at` 允许底层分次完成。这里只跟成功传入一字节的那一次。没有 `truncate`，没有 `append`。在白板左边写下输入，在最右边空出三列，准备每隔几步填一次挂载、blue 和 main 的读数。
+
+```text
+偏移    0 1 2 3 4 5 6 7 8
+输入    l i m i t = 1 0 \n
+写入                  2
+```
+
+### 前两分钟，先说哪些值能一路跟下去
+
+用户进程的 fd 只在自己的描述符表里有意义。到 [FUSE write 回调](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/src/request/callbacks.rs#L577)，能看到的是 inode 号、打开句柄、offset、数据和标志。适配器查出 serial 42，决定 `Position::At(7)`。到了 [VFS 的 write](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/requests/write.rs#L22)，检查窗口限制，复制这一个字节，构造 `MutationInput::Write`。后续处理可能跨过回调借用的寿命，所以任务得拥有自己手里的数据。
+
+**第一处打断**。换成从 `backup` 这个硬链接打开，刚才哪一段会变？名字查找的输入变了，打开句柄也可以不同，最终写入仍然落在同一个 42。若有人声称写入靠完整路径定位，请他在回调的参数里把路径找出来。
+
+### 接下来三分钟，在 owner 锁前后各停一次
+
+按下面的顺序跳转。不要把名字相近的函数看成同一个函数。
+
+1. [KernelMutation](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/requests/mutation.rs#L272) 调 `services.mutate_visit`，它拿的是端口，手上没有 SQLite 连接。
+2. [daemon 实现](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-daemon/src/ports.rs#L280) 用 `kernel_mutation_visit` 准备访问，检查挂载身份，再把它交给 `job_client.kernel_mutate_visit`。
+3. [OwnerClient](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/owner/operations/kernel.rs#L54) 以 `ServiceClass::Mutation` 进入一个 job，执行 `job.perform(db)`。这里才有权使用这份 Overlay。[打开文件的写入](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/operations/kernel/visit.rs#L68)对应 `Operation::WriteOpen`。
+4. 如果结果是 `Needs`，这一趟没有改行。离开 job 补齐基底事实，再按当下状态判断。若能决定，活动代记录这次写的内容和相关 inode 变化。[payload 的写路径](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-overlay/src/payload/stream.rs#L50)可以只覆盖格子的一部分。其余 8 字节仍可继承。
+
+到这里，旧 fd 指向的文件还是 42，长度还是 9。只凭「这次改一个字节」既不能推断 SQLite 只写一个字节，也不能保证全程没有访问 Store。
+
+### 第六分钟，画出返回箭头
+
+`Applied` 带回 publication，FUSE [回复写入计数](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-fuse/src/request/mutation.rs#L135)为 1，随后 [release](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-vfs/src/requests/mutation.rs#L332) 调 `reply_attempted`。此时在白板右侧填 `12 / 10 / 10`。把上面整个 Rust 函数执行完，文件也关闭了，仍是这三个数。
+
+**第二处打断**。如果进程在收到回复前死掉，daemon 仍然活着呢？调用进程没拿到成功，工作区却可能已经有 12。要去查本地视图。直接重跑一个「在文件末尾加一条」的程序，风险比重复覆盖偏移 7 大得多。
+
+### 最后四分钟，另起一根箭头
+
+有人显式发出 `workspace commit`。把这根箭头画在管理接口一侧。若你从 `reply.written(1)` 一直向下翻，想找到「下一行自动 Commit」，就在此处停下来。
+
+| 停下的位置 | 刚多了哪份证据 | 挂载 / blue / main |
+| --- | --- | --- |
+| [Capture](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/run.rs#L254) | 封住这一代，后写去新代 | 12 / 10 / 10 |
+| [构造](/blog/layerfs/capture/)和 Save | 读回 9 字节，WholeFile 规范头 23 字节，合计 32 字节。更新 42 的内容根和相关树页，原绑定仍有效 | 12 / 10 / 10 |
+| [commit_branch](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/run.rs#L754) 所在事务确认成功 | 一条新的 Commit 被 blue 引用 | 12 / 12 / 10 |
+| 本地 install 成功 | 基底换成这次结果，旧代可退休。此例没有后写 | 12 / 12 / 10 |
+| 稍后另做一次成功的分支发布 | main 增加一个 Layer | 12 / 12 / 12 |
+
+最后擦掉表格的第三列。把第二次写 `4` 插在 Capture 后，沿用同样的串行成功条件。工作区的第一列从那时起变为 14，后两列照旧走完，最后是 `14 / 12 / 12`。如果你觉得 install 应该把 14 覆盖掉，下一课就专门拆开这个动作。
 
 ---
 

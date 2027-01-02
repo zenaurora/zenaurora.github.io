@@ -103,6 +103,45 @@ current.sealed_inodes = std::mem::take(&mut current.dirty_inodes);
 
 [producer](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/producer.rs) 和 [pipeline](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/pipeline.rs) 让构造与 Save 重叠。每次 Commit 一个构造生产者，消费跟不上时有限队列让上游停一下。假如生产者要回读刚造的孩子，孩子还在自己没发送的批次里怎么办？先交出待发批次，再沿同一顺序向 Save 请求读取。否则它会等一个只有自己才有机会交出去的对象。
 
+<div id="backpressure"></div>
+
+## 把第 7 课的暂停键接到一条真的队列上
+
+假设生产者每毫秒交出两批，Save 每毫秒吃掉一批。忽略调度，只看平均差额。第 8 毫秒就积了八批。接下来该让生产者继续往内存里堆，还是把它停在交接点？
+
+[队列常量](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/pipeline.rs#L40)和[后端选择](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/captured.rs#L281)给出的答案是，SQLite 路径 8 个消息位，PG 路径 32 个。普通对象批次限制 512 个对象或 256 KiB 规范字节，哪项先到就先受限。以每批恰好 256 KiB 算，排队的内容分别是 2 MiB 和 8 MiB。超大的单个对象可以独自成批，生产者手里和 Save 手里也有数据。别拿这个乘法给整个 Commit 承诺内存上限。
+
+这个例子里，把 8 换成 32，叫停生产者的时刻推迟了 24 ms，Save 每毫秒仍只能吃掉一批。若消费者只偶尔抖一下，大队列能让两边多重叠一会。若持续供过于求，加槽位只会晚一些遇到同一个限制。
+
+### 两行 Rust 交换顺序，取消时就可能卡住
+
+看 [JobGuard 的 Drop](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/pipeline.rs#L409)。假设 Save 接受对象时出了错，构造线程恰好阻塞在已满的通道上。
+
+```rust
+drop(self.receiver.take());
+if let Some(finished) = self.finished.take() {
+    let _ = finished.recv();
+}
+```
+
+`take` 从字段移出接收端，原地留下 `None`。立刻丢掉接收端，等着发送的生产者就能发现对端消失，退出并交代结束。然后这边才等 `finished`。反过来先等完成，生产者等人取走一批，调用者等生产者退出，两个线程都可以非常节省 CPU 地永远等下去。
+
+再看[正常路径的 ask](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/pipeline.rs#L146)。先 flush 手里未交的孩子，再把带有单独应答通道的读请求发进同一条队列。这样 Save 处理到读请求时，排在前面的对象已经交给它。这个顺序同时解决了「读回自己刚写的对象」和「由谁继续做工」两个问题。
+
+### 用计时信息反驳自己的第一个判断
+
+`workspace commit --detail --json` 的成功长回执可能带 [timings](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/workspace.md#L574)。下面两份是特意编的诊断题，单位是微秒，只摘了三个字段。
+
+| 字段 | 甲 | 乙 |
+| --- | ---: | ---: |
+| `producer.queue_wait_us` | 410000 | 2000 |
+| `producer.answer_wait_us` | 3000 | 4000 |
+| `save.producer_wait_us` | 8000 | 380000 |
+
+甲中生产者长时间交不出去，先拆 Save 的 `locate_us`、`compress_us`、`publish_us`。若主要在等 Store，先调分块算法只会让队列更早塞满。乙中 Save 经常没东西可存，去看生产者的读入和构造。若换成 `answer_wait_us` 很大，还要查刚追过的回读请求，队列有空也可能在等特定答案。
+
+有三个统计陷阱。其一，`chunk_us` 只覆盖按整份构造的那段工作，已有文件原位编辑不计进去。其二，`compress_wait_us` 已经在 `compress_us` 里面，线程还可能重叠。其三，`phases.publish_us` 计提交阶段，`save.publish_us` 计发送包。把同名数字相加再和 `total_us` 比，连时间线都对不上。长回执本身也要追踪，做性能对比时应把是否打开追踪固定下来。
+
 ## 同样回答 UpToDate，为什么有时还得安装
 
 第一种情况，工作区从未改动，基底、绑定、head 和 base Layer 仍匹配，没有待解决冲突和待收尾状态。早期检查就能省掉 Capture、Save、lane 和 install。

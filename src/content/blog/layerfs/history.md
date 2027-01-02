@@ -128,6 +128,44 @@ layerfs/commit/v3\0
 
 这是在比较两条确实被构造出来的记录。对着干净工作区只换个 message 再提交一次，可以直接得到 `UpToDate`，连第二条记录都没有。
 
+## 两次读 main，拼出一个从未发布过的版本
+
+设一个工具按顺序读取 `limits.txt` 和 `format.txt`。L0 的两份内容为 `(10, v1)`。有人在 L1 把它们一起改成 `(12, v2)`。这次不碰挂载、不看缓存，只用两次独立的 `file read`。
+
+```text
+工具       解析 main 得到 L0  →  读 limit 得 10
+发布者                         追加 L1
+工具                                      解析 main 得到 L1 → 读 format 得 v2
+```
+
+每次读取都正确，工具拿到的 `(10, v2)` 却从未一起发布。把发布改成原子操作也修不好这件事，因为上图本来就只有一次完整的发布。
+
+看 [ContextTarget 的默认读取逻辑](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-history/src/catalog/contract.rs#L145)。下面摘出 match 的两臂。
+
+```rust
+ContextTarget::Main => NodeId::Layer(stack.head_layer),
+ContextTarget::Node(node) => *node,
+```
+
+前者每次求当前值。后者已经带着答案。给工具做设计时，我会从第一次读取的长格式结果取出完整 `commit`，后续读取都用 `--at` 指定这一次解析出的节点。可以先把它用在第一课的两个文件上。以下命令供自己推演，前提是 blue 仍保留那次包含两个文件的提交。
+
+```bash
+snapshot=$(layerfs file read book/api blue /limits.txt --detail --json |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])')
+layerfs file read book/api blue /result.txt --at "$snapshot"
+```
+
+要保证节点仍可读，适用的路径移除规则也没有变化。如果它失去可用性，我希望工具明确失败，免得它退回最新版本，把两代数据拼在一起。[文件读取参数与分页](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/file.md#fileread) · [读取节点和路径移除记录](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/filesystem/root.rs#L107)
+
+追问往往是「那我要写回去呢？」固定读取版本只解决了输入一致性。假如修复工具按 10 算出 11，而别人已把目标分支改成 12，写回时还需要声明对目标 head 的预期，或接受一次有明确规则的合并。读时固定版本和写时检查前提各保护一半，[第 16 课](/blog/layerfs/publish/)把它们合在一起。
+
+<details>
+<summary>报告里留路径、内容根、Commit ID，三选一就够吗？</summary>
+
+要定位一个版本里读的是哪份文件，可记项目、完整节点和路径。要跨改名追同一份文件，还要知道它在分配域里的 serial。要复核程序实际看到的输入，若允许在有未提交修改的目录里跑，单记 Branch head 甚至记 Commit ID 仍然不够。最后一课会用这个缺口检查测试报告。
+
+</details>
+
 ## 带着 Git 的经验回来
 
 Git 的 branch 是移动的 ref，通常指向 commit。这里的 Branch 还得表达 `base_layer` 和可空的 `head_commit`。Git commit 引用 tree、父节点和元数据，LayerFS 这棵树还能记录 inode 关系以及导入的依赖和忽略文件。Git tag 可以给既有对象取名字，带注释的 tag 自身也是对象。一个 Layer 还占据主线上的确定位置，有自己的发布来源。即便项目里包含 `.git`，做一次 `git commit` 也只是改了挂载内的一批文件，blue 还要另行提交。

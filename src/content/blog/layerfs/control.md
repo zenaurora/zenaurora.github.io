@@ -34,6 +34,28 @@ CLI / Node ── 读 Home 记录 ── 可选的 machine worker
 
 daemon 是两条线相遇的地方。它处理挂载、内核请求、状态和 Commit。外部启动的编辑器只要有路径访问权，一样能改动 Overlay，daemon 无需监听编辑器是由哪个 shell 启动的。
 
+<div id="process-map"></div>
+
+## 在 Mac 上敲命令，谁真正打开了文件
+
+把刚才的小图放大。选一套具体部署，调用端在 Mac，受管 Machine 是 Docker 中的 Linux，使用 namespaces，SQLite Store 也在那台 Linux Machine 上。这张图把职责分开画，Store service 表示代码承担的工作，不能据此多算一个系统进程。
+
+![在 Mac 上通过 machine worker 调用 Linux，分开画出执行、提交、直读与程序自身的 FUSE 请求四条路线](/static/layerfs/control-route.svg)
+
+先用手指沿着 ① 走到 shell，再沿着 ④ 去写文件。这个程序真正发出 `open` 的地方是 Linux，于是看见 FUSE。把鼠标移回 Mac 上的终端不会把那次请求变成 NFS。
+
+接着让同一个人连续说两句「读文件」。第一次用 `workspace exec` 让 `cat` 读，走 ① 和 ④。第二次发 `file read`，走 ③。第一课里 `result.txt` 只在前者可见，原因就藏在这处分岔。只有再走 ② 发起成功提交，已保存的视图才会跟上。
+
+### 每次只擦掉一个框
+
+| 改动 | 需要重画哪条线 | 哪条线仍成立 |
+| --- | --- | --- |
+| 换成 Mac 本机的 `--host` 挂载 | 去掉 Linux Sandbox 和那次跨机器转交，宿主文件访问改走回环 NFSv3 | 已挂载的工作区依然要有人处理内核请求和 Commit |
+| 保留 Linux Sandbox，改用 PostgreSQL | 普通文件 API 可以从调用者一侧访问 PG。服务这次挂载的 daemon 也要能访问相应 Store | 容器内应用依旧向 Linux 内核发请求，工作区的私有变化还在挂载侧 |
+| 保留挂载，把 `--expected` 的完整 Commit ID 换成短前缀 | 控制端可能要先查历史，把前缀解析成唯一 ID | 最终 [Commit 仍发给这份工作区自己的 daemon](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/control/sandboxes/daemon-channel-and-exec.md#L59) |
+
+最后一行解释了一个挺反直觉的排障现象。两个人在同一挂载上发 Commit，一个传完整 ID，一个传前缀，前者能到 daemon，后者可能在控制端解析时就停住。要找第一个分歧点，先看请求有没有走到同一进程。
+
 ## 给部署方案提两个独立的问题
 
 第一，执行代码的进程能看见哪些挂载和主机资源？第二，哪个管理端能让 daemon 对其中一个挂载执行 Commit？先答前一个。
@@ -85,6 +107,24 @@ match (self.owner_alive(), self.uncertain()) {
 
 [op_intent.rs](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/crates/layerfs-home/tests/records/op_intent.rs#L23) 里 `gone(false)` 和 `gone(true)` 都没有存活 owner。只改一个布尔值，后续操作能否开始就变了。删掉记录只会删掉最后那项证据，无法让文件系统退回操作之前。
 
+## 正在提交时，另一端把挂载卸了
+
+这次真正麻烦的地方是进程还活着。假设旧 blue 的发布事务已经拿到授权，管理员现在要求结束它，接下来还要用同一个名字给下一位 Agent 开环境。
+
+```text
+提交线程        已获发布授权 ───────────── 得到发布结果
+控制线程                revoke ── detach ───────── cleanup
+挂载名          blue（旧实例）               以后可能再叫 blue
+```
+
+跟着 [daemon 的卸载顺序](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/daemon/control-calls.md#L165) 看三次不同的判断。
+
+1. `RevokeForUnmount(token)` 关闭这一代的新准入，撤销后续发布授权。之前已获授权的事务仍可能发布。不能拿撤销时间倒推出最后一条 Commit 的时间。
+2. `DetachRevoked(token, ticket)` 在注册表锁内消费一次性票据，选定要处理的挂载，再放锁执行操作。新一轮撤销会让旧票失效。这样一个迟到的包既不能挪用新的许可，也不能只凭 `blue` 这个名字去摘下一位 Agent 的挂载。
+3. 内核已经看不见挂载时，旧 worker 仍可能等着释放资源。看 [unmount 的回执](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/workspace.md#L650)，把 `detach`、`cleanup` 和 `commit` 分开看。没收到回复也没有证明摘除成功。
+
+如果用户问「我刚才那次提交还在吗」，拿原来的 attempt 去查历史。若问「能把临时文件删了吗」，要找旧实例的关闭和清理证据。这两个问题都不能靠一次 `ls` 回答。
+
 ## 最后拿一份备份来判断「完成」
 
 本版本内置备份面向 SQLite。[创建流程](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/crates/layerfs-store/src/backup/jobs/create.rs)核对记录和租约，在 Store 所在机生成一致快照，必要时传回并核对摘要和大小。快照覆盖已保存历史。第 15 课里仍只在挂载可见的 14，不会顺便进入这份备份。
@@ -108,6 +148,17 @@ manifest                 尚未发布
 读 [planned removals](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/README.md#planned-removals) 时先看时态。这里使用的版本仍有机器管理、部分机器选项、内置 SQLite 备份和 `store move` 等实现，CLI 会给警告。已有入口包括 `home doctor --full`。`store export`、`store import` 及由用户自行安排对象存储传输，在这份快照里属于后续计划，没有给出移除日期。
 
 如果现在为开头的 Agent 设计运行方式，我会先画出它能看见的真实目录，再单独列它能发出的管理请求。备份和迁移也各写下当前版本能做的事。这样一来，无论是 `cd ..` 成功、Status 被拒，还是上传停在第二片，你都知道该去哪一条路径找证据。
+## 三分钟讲解，练习第二次画这张图
+
+把浏览器滚到看不见图的位置。从听众熟悉的 `cat` 开始讲，沿着自己画的箭头解释。每段末尾留出一点时间，允许对方改一个条件。
+
+**第一分钟画数据。** 四个 Agent 从相同的项目版本开始。画一份不可变的树，旁边放四个工作区，每个只记录自己的变化。圈出 Alice 的 `cat`。程序通过内核和 daemon 读取本地修改，缺的部分去已绑定的根找。再画一条 `file read` 到分支，解释 Bob 为什么看不见 Alice 刚写的内容。
+
+**第二分钟画时间。** 让 Alice 提交。画一道 Capture 分界，左边是交给构造者的输入，右边留给继续写入的程序。对象先按内容组织、保存，推进分支时再核对共享的 head。若有竞争，要合并或拒绝。最后指着 Alice 的框说，安装新基底还要保住右边的后写。main 另有一次发布。
+
+**第三分钟画进程。** 把 Alice 搬进 Linux，保留发命令的 Mac。给每条线写上真正的执行者。谁启动子进程，谁接 FUSE，谁能推进历史，谁能打开那份 SQLite？最后把 Store 换成 PG，重画文件直读。收尾时主动讲一个边界，譬如 folder scope 管理 API 允许的路径，子进程实际能看到的目录还得由运行环境限制。
+
+画完后对照[第一张图](/blog/layerfs/tour/#data-map)和[本课这张图](#process-map)。如果一根箭头同时代表「发起管理请求」和「应用每次读写」，就在它中间加一个具体的系统调用。通常你会发现需要两根箭头。
 
 ---
 

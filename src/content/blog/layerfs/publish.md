@@ -1,5 +1,5 @@
 ---
-title: "提交返回 Busy，blue 却已经变了，能再提交一次吗？"
+title: "提交成功，为什么还警告我去分支上看结果？"
 description: "让同一条分支在构造期间前进两次。逐项代入 force 和 required_head，再追一次发布成功、安装被拒的恢复路径。"
 date: 2027-01-01
 order: 16
@@ -12,11 +12,13 @@ tags: [LayerFS, Rust, "fully AI"]
 
 [全部课程](/blog/layerfs/)　/　第 16 课，共 20 课
 
-同事发来一句话，「刚才提交返回 Busy，我再按一次？」
+同事把提交结果贴了过来。里面有新 Commit ID，还有一行 [warning](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/control/crates/layerfs-workspace/src/machine/values.rs#L203)。
 
-先要两条信息。失败发生在捕获前的 drain，还是在把合并结果装回本地时？这次操作有没有拿到历史发布的回执？
+> The Workspace kept its previous base and local edits. Check the Branch for the current view.
 
-如果是前者，这次还没发布。后者却存在一种很具体的时序，**blue 已经向前走了，本地挂载仍然停在旧基底上**。只看 Busy，分不出这两种情况。我们先跟一次成功提交，再让它坏在最后一小段。
+他从 blue 读到了别人的新文件，在自己的挂载里却找不到。「刚才到底成功没有？再交一遍行吗？」
+
+先把「成功」拆成两件能分别查验的事。共享历史是否接受了本次修改？本地有没有把合并后的树换成新的基底？这两件事发生在不同的地方。让另一个线程恰好在中间做一次 LOOKUP，就有机会拿到上面这条警告。
 
 ## 三个改动，两次合并
 
@@ -73,6 +75,8 @@ let refused = (moved && (!request.force || branch.base_layer != request.expected
 | 显式 `--expected H1` | 当前匹配，还要照常处理本地改动 | 事务内前提不再匹配，拒绝 |
 | force，未指定 expected | 跳过合并，钉住亲眼读到的 H1 | `required_head=H1`，拒绝覆盖没见过的 H2 |
 
+表里 `HeadMoved` 是内部判断。拿 `--expected` 去调用 [workspace.commit](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/workspace.md#L519)，约定的 head 不匹配，对外是 `Conflict`。这次不需要先做文本合并，也就不必去文件里找冲突块。`Conflict` 的原因还要看相应的详情。
+
 如果 Alice 强制提交时看到了 H1，之后无人再抢先，base Layer 没变，候选又确实不同，那么新记录可以仍以绑定时的 H0 为 parent，把被顶掉的 H1 记入 `displaced`。这就是「允许覆盖已经见到的版本」具体留下的痕迹。
 
 [commit_required_head.rs](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/tests/history/commit_required_head.rs#L93) 把条件压得更小。请求要求 `Some(NodeId::Layer(genesis))`，有人抢先创建了第一条 Commit。分别代入两种 force，右半段都成立。都要报 `HeadMoved`，`actual_head` 给出抢先者，分支保留抢先者的提交。
@@ -106,9 +110,11 @@ Alice 构造 O      A B C D E F G H
 准备安装             在交换根的同一个 owner job 内再查引用，拒绝
 ```
 
-这正是开头的 Busy。这里把新引用放在发布前那次检查之后、安装前。能确定的是已发布的 H3 还在，本地这一次没有把根换过去。把同一份 O 当成全新的修改再交一次就失去了正确的比较基准。
+这里能确定的是已发布的 H3 还在，本地没有把根换过去。若只搜 [LiveConflict 到 Busy 的映射](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-daemon/src/workspace/failure.rs#L223)，很容易预测错调用者会收到什么。还得往外走一层，看 daemon 是否把这份内部失败当作已经完成的提交来答复。
 
-## 读失败回执，决定还能做什么
+<div id="receipts"></div>
+
+## 一张回执里，谁有资格说「已经发布」
 
 把[回执的构造](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/outcome.rs)与 [settle_failure](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-store-service/src/workspace/commit/settle.rs) 放在一起读。代码保留 phase、intent、capture、saved、published、释放与本地收尾状态。Custody 记录还有哪些资源由这次操作保管，结果明确后显式先释放 CapturedReader，再释放 OperationOwner。Rust 可以在 Drop 时归还内存，它没法替远端数据库断定是否提交。
 
@@ -118,9 +124,62 @@ Alice 构造 O      A B C D E F G H
 | 已发布，且 writeback 安装确定在改变本地视图前拒绝 | 特定的安全折回路径保住旧本地根，另记 `merge_base = Some(ours)`。下轮把已经发布的候选作为比较基准，只让后写算新工作 |
 | 发布未知、释放不确定或本地不安全 | 保留失败证据，不能自动重发或重复安装。会话可能被隔离，工作区可能进入 Broken |
 
+现在打开 [dispatch 的这条 match 分支](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-daemon/src/workspace/route/dispatch.rs#L377)。把四个条件依次翻译一遍。
+
+```rust
+failed.locally_settled
+    && !unreleased
+    && update.is_ok()
+    && failed.published.is_some()
+```
+
+本地有了明确的收尾结果，该归还的都归还了，控制状态更新成功，手上还有这次历史发布的结果。四项同时成立，daemon 会取出已经存在的 outcome，回 `Reply::Committed { folded: true, … }`。再由控制层补上开头那条 `warning`。**提交有结果，本地仍保留原基底和编辑。** 若收尾或释放也失败，不能借用这条成功分支。调用者要查失败详情中的 `detail.published` 和工作区状态，工作区可能已进入 Broken。
+
+### 为什么要额外记一个 ours
+
+设 O 比 H0 多一个 `note`。H3 已经接纳这次新增，但 Alice 收到了警告，本地依旧看得见 `note`。后来 Bob 在 H4 把它删了。Alice 只改了 `todo`，再提交时，该让 `note` 回来吗？
+
+| 下一次比较 note | 比较基准 | Alice 现在看到的 | H4 | 得出的解释 |
+| --- | --- | --- | --- | --- |
+| 错用 H0 | 无 | 有 | 无 | 以为 Alice 又新增了它 |
+| 记住 O | 有 | 有 | 无 | Alice 没再碰它，Bob 删除了它 |
+
+第二行才保住 Bob 的决定。`merge_base = Some(ours)` 保留的是本次已经算入历史的那份本地贡献。H3 里还可能有 Alice 这份挂载从未安装的其他人改动。若把 H3 冒充她亲眼见过的本地版本，又可能把那些没见过的文件误判为她删除的。
+
 若是**明确的内容冲突**，还有一条留给人的路径。共享 head 不动。能安全安装时，带 marker 的合并结果进本地基底，历史绑定记住已经比较的 head，`PendingMerge` 保存待处理信息。下一次提交检查冲突路径和曾被标记的文件，包括改名或其他硬链接，完整标记块仍在就拒绝。[下一课](/blog/layerfs/merge/)拆这个判断。
 
-回到同事的问题。先核对失败阶段、本次 attempt 的发布记录和本地是否 settled。最新 head 可能早已被第四个人推进，单看最新作者同样答不出来。证据能说明哪些步骤已经发生，才知道下一次提交该以哪棵树为起点。
+## 删掉最后一份回包，现在还知道什么
+
+先做一个容易答错的判断题。普通路径里，`Save::finish` 报告一次不确定的存储错误。这就说明 blue 可能已经被这次调用推进了吗？
+
+看[失败阶段的定义](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/engine/commit/README.md#L169)。普通路径还没走到 `commit_branch`，即使不知道最后一包对象到底落没落库，也知道本次没改历史。排除另有本地不确定性，走明确未发布的收尾，答 `Failed`。若故障发生在包含 `commit_branch` 的事务提交之后、确认到达之前，才不能从调用端推断这次发布有没有发生。把日志里「unknown」后面的宾语补全，非常管用。
+
+### 让下次故障有东西可查
+
+沿用第一课隔离环境里的项目名，假设 `host:blue` 还挂着，确实准备提交它当前的全部更改。下面会真实推进分支。先把 [attempt](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/workspace.md#L505) 写到工作区之外，记下路径。若只想做纸上推演，读完这两段命令就够了。
+
+```bash
+receipt=$(mktemp) || exit 1
+python3 -c 'import secrets; print(secrets.token_hex(16))' > "$receipt" || exit 1
+printf 'attempt file %s\n' "$receipt"
+attempt=$(cat "$receipt")
+layerfs workspace commit host:blue --attempt "$attempt" --detail --json
+```
+
+假设最后这条命令的回复丢了。用原来留存的文件查，换了终端就把 `receipt` 设成刚才打印的路径。不要重新执行生成步骤。
+
+```bash
+layerfs commit get book/api --attempt "$(cat "$receipt")" --json
+layerfs workspace status host:blue --detail --json
+```
+
+查到匹配的 Commit，即使 blue 后来又前进过，也能定位这一次。**查不到仍然没有结论**。操作可能尚未结束，也可能没有生成新 Commit。attempt 是一次调用的查询凭据，每次新调用都要用新值。它没有赋予调用者反复发送同一次请求的权利。
+
+回到开头，把给同事的回复压缩成三句话。
+
+> 你拿到的是带警告的提交结果，这次发布已有回执。先按返回的 Commit ID 看历史，再单独核对挂载里的后续修改。不要为了让挂载看起来一样就重复提交，更不要带着未保存的后写直接卸载。
+
+现在把开头的回执换成发布前明确的 `LiveConflict`。这次常见答复是 `Busy`，先让重叠写入停下来，等收尾后可以重新提交。再换成 `Unknown`，前两种回复都不能照搬，要回到刚才的查证步骤。
 
 ---
 

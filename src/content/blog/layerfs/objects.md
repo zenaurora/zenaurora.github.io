@@ -92,6 +92,33 @@ Self(*hasher.finalize().as_bytes())
 
 这就是课程里说的「认证读」。它从一个已知、可信的期望身份出发。至于谁有权指定那棵根，这三道检查都回答不了。
 
+## 代码评审，只给 VerifiedObject 加一个方法行不行
+
+设想为了给解压器少分配一块内存，有人提出这样一个补丁。下面是刻意构造的反例。
+
+```rust
+impl VerifiedObject {
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        &mut self.bytes
+    }
+}
+```
+
+从 Rust 借用规则看，持有 `&mut self` 的时候，给出这段独占切片没有矛盾。问题出在调用者用完它之后。先把表里那个 `41` 改成 `42`，等借用结束，再调 `obj.id()`。这个方法只返回记录的字段，答案还会是原来的 H。
+
+这里暴露了比「谁能修改内存」更强的一条约定，**只要这个值还叫 VerifiedObject，它保存的身份就必须对应它此刻持有的全部字节**。Rust 编译器不知道项目把什么放进了那个摘要，得由定义类型的模块自己守住约定。
+
+[实际公开的方法](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-content/src/object/verified.rs#L20)提供两种取字节的方式。
+
+```rust
+pub fn as_bytes(&self) -> &[u8] { &self.bytes }
+pub fn into_bytes(self) -> Vec<u8> { self.bytes }
+```
+
+`as_bytes` 只能借来看。`into_bytes` 可以让人拿走旧缓冲随意修改，同时消耗了原来的包装，不能再拿那份值证明修改后的内容。要重新建立可信配对，可以重新构造。`hash(bytes)` 计算「它自己的名字是什么」，`verify(expected, bytes)` 还会先限制尺寸，并核对「它是不是我要的那一个」。
+
+这个区分可以带回缓存设计。跨多次读取复用一份经过验证的值，能省下重复计算。只缓存一个 `verified = true` 再把它和可变缓冲分开传，谁来保证标志跟的还是当初那一份字节？如果业务确实需要改写缓冲，我会消耗旧值、改完重新计算身份，让调用者显式支付这次成本。
+
 ## 交付顺序是怎么被 ID 决定的
 
 把 A 放大到需要分块。先沿箭头读依赖，再从右往左想一遍构造顺序。

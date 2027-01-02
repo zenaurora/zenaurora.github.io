@@ -100,6 +100,20 @@ layerfs file read book/api main /result.txt
 
 这张表还给出一个省事的选择。如果 Agent 只需要改一个明确的文件，直接调文件 API 就能留下历史。需要运行一整个编译器，让成千上万次小写入合成一次结果，再给它一个 Workspace。每次系统调用都自动提交，会把编译到一半的临时文件也变成队友能读的版本。
 
+<div id="data-map"></div>
+
+## 在白板上先画两条读路径
+
+把实验退回到刚看到 `passed`、还没 Commit 的时刻。假定本次访问需要下到挂载服务。用手指挡住图的最后一行，沿两边各走一遍。哪一步开始，右边的程序已经没有机会知道左边刚写了什么？
+
+![左边的 cat 经过内核与挂载服务读工作区。右边的 file read 从 blue 解析历史节点，读取已保存的根。](/static/layerfs/two-reads.svg)
+
+右边的调用给了项目、分支和路径。它没有指定挂载。假如 Alice 和 Bob 各有一个绑定 blue 的工作区，左边一个写 `passed`，另一个写 `failed`，右边凭什么知道该用谁的私有修改？把两个工作区并排摆在图上，你就不再需要用「缓存还没刷」解释这个现象。
+
+左边也会访问 Store。例如文件前 4 KiB 已被新数据盖住，后 4 KiB 仍从基底继承。读取后半段时，它按挂载所绑定的那份不可变根取字节。右边按这次调用解析到的历史节点取根。即使两边最后都要读同一个数据库，也可能在读两个不同版本。[挂载会话](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/flows/workspace.md) · [一次 Store 调用](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/flows/call.md)
+
+再做一个很有用的简化。给每个 Agent 一个独立目录，任务结束后整个删掉。如果任务之间不交接中间成果，机器也有足够空间，这个方案已经很好。给它加一个需求，「Bob 要在 Alice 第三次构建的依赖和生成文件上继续工作，Alice 还要能做第四次构建」。现在得说明怎样固定第三次结果、怎样在两份目录之间复用内容、两人改完怎样汇合。LayerFS 的历史和对象层正好各承担其中一部分。
+
 ## 两次写入从哪里分岔
 
 打开 [CLI 参数解析](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/api/crates/layerfs-cli/src/parse.rs)，分别搜 `file` 和 `workspace`。最初都是 API 调用。到 `exec` 把 shell 跑起来以后，`echo` 写文件还会不会回来调用 CLI？看看下面两条路径的中间一行。
@@ -115,6 +129,8 @@ workspace commit → 工作区服务捕获 Overlay 里的修改 → 构造 → �
 
 `echo` 调用操作系统就够了。图里的 Overlay 是这个工作区临时存放修改的地方。读文件时，改过的部分用本地数据，没改的部分仍可以回到原来的版本取。接下来的协议、虚拟文件系统和临时修改都由 **engine** 处理。**control** 知道去哪里找 Store、机器和挂载。**api** 定义外面的人怎样发出调用，CLI、Node 和 MCP 都会用到它。两条写路径最后都需要知道一个文件怎样变成对象、一段历史怎样引用它，这些规则在 **core**。
 
+这里有个容易讲过头的细节。`file write` 对外省去了一次挂载，但内部仍能按分支快照建一个临时的私有 Workspace，再用同一套提交逻辑处理改动。省去的是把目录暴露给内核以及长期管理这次挂载的工作。要让两处配置一起形成一个历史结果，还可以看 [file.apply 与文件修改流程](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/api/sdk/file.md#calls)。如果连续调用两次 `file write`，第一笔已经提交而第二笔失败的状态就真的可能发生。
+
 于是代码能力从底往上排成 `core → engine → control → api`。打开 Cargo.toml 看依赖，箭头朝下，可以跨层。容易看反的例子是 `core` 里的算法能调用 `HistoryCatalog` 查记录，而 SQL 实现在 `engine`。把形参写成 `&impl HistoryCatalog`，算法在编译时只需要认识自己这层的 trait，上层负责传入实现。
 
 想知道某个改动会不会破坏这个约定，读[边界检查脚本](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/tools/check_product_boundary.py#L438)的两个函数就够开头了。
@@ -125,6 +141,20 @@ python3 -B tools/check_product_boundary.py
 ```
 
 `dependency_violations` 收集依赖，处理别名、平台条件、build 和 dev 依赖。`layer_violations` 判断依赖方向。完整脚本需要带 `tomllib` 的 Python 3.11+，还管源码行数、测试属性等。这个版本的一次完整检查报告了 28 项，不能据此断言有 28 条反向依赖。
+
+### 面试官把四个框擦成两个，损失了什么
+
+先承认合并 crate 有实在好处。调用点更好找，传参可以少包几层。要为保留边界辩护，我会写出 [HistoryCatalog 的一行](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/core/crates/layerfs-history/src/catalog/contract.rs#L579)。
+
+```rust
+fn commit_branch(&self, request: &CommitRequest) -> HistoryResult<CommitOutcome>;
+```
+
+假设给调用者的接口换成 `get_head()` 和 `set_head(new)`。即使每个函数各自锁得很好，调用者读完旧值、准备写入时，别人仍可能抢先。也能再给调用者一个事务句柄来补洞，代价是每个调用者都要知道什么时候取得写权、什么时候还回去。有人只想等一个文件上传，就可能把整个事务带着一起等。
+
+这里传过边界的是「我基于什么前提、想发布哪份结果」。由实现者把核对和更新放到合适的事务里。[具体实现](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/engine/crates/layerfs-persistence/src/history/graph/commit.rs#L141)能选 SQL 和锁，调用者只处理成功、没有变化或前提不成立。即使明天把工程合成两个 crate，我也会保留这个接口。编译边界让违例更难混进去，真正值得坚持的是这次不可拆开的操作。
+
+[四层依赖图](https://github.com/Ephemeral-AI-Lab/layerfs/blob/2681bdcb9cb78f50b6315cfb91a884e4cf55e1ab/docs/architecture/README.md#the-four-layers)回答哪些源码能引用哪些类型。刚才的双色图回答一次请求经过谁。[第 19 课的进程图](/blog/layerfs/control/#process-map)回答这些代码实际在哪儿跑。三个问题分开后，就不会把四个 crate 层级误画成每次 `read` 都得经过的四台服务器。
 
 ## 把 README 放到第二天早上读
 
@@ -139,6 +169,15 @@ python3 -B tools/check_product_boundary.py
 | 两个人改同一份大索引 | Big File, Small Edit、Conflict Rules | 局部编辑能复用外围数据。两个人选了不同的值，还得另定取舍规则 |
 
 现在删掉脑子里那条 `workspace commit`，保留前面的 `file write`，直接结束工作区并发布 `blue`。主线上的 `limits.txt` 会是 12，`result.txt` 却不会出现。两次写入的命运在各自选入口时就已经不同了。
+
+<details>
+<summary>只给 30 秒介绍这个项目，哪些词值得留下？</summary>
+
+「同一个编译项目要让多个 Agent 接力试验。LayerFS 把能复用的目录保存成版本，给各个 Agent 一份能像普通目录那样使用的私有视图。程序先在里面工作，提交时再把改动带回分支，遇到别人抢先就要合并。如果只做一次用完即丢的构建，我会先比较本地快照的成本。」
+
+这段话故意没说 FastCDC。等对方问「依赖那么大，为什么能给每个人一份」，你就有理由画出那棵树了。
+
+</details>
 
 下一课看 `branch list`。它把刚才费劲分开的主线和分支又排在了同一列里。
 

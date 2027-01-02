@@ -1,6 +1,6 @@
 ---
 title: "LayerFS 源码课｜四个 Agent 共用一份项目"
-description: "20 课，跟着一份配置从挂载目录走到主线。看看哪些字节能共享，谁决定冲突，以及为什么合并后的测试报告可能已经过期。"
+description: "20 课读懂 LayerFS 的架构与 Rust 实现。追一次写入，画两张架构图，推演四个 Agent 的并发提交，最后做一场 30 分钟模拟面试。"
 date: 2027-01-01
 seriesIndex: true
 authors: [maokaihe]
@@ -27,6 +27,8 @@ LayerFS 试着让普通程序照旧用 `open`、`read` 和 `rename`，同时让�
 
 [从一次命令行实验开始](/blog/layerfs/tour/)　·　[查看全部课程](#lessons)　·　[直接看四人实战](/blog/layerfs/review/)
 
+[画出数据路径](/blog/layerfs/tour/#data-map)　·　[画出进程边界](/blog/layerfs/control/#process-map)　·　[用一条写入串讲](/blog/layerfs/requests/#one-byte)　·　[复盘十个取舍](/blog/layerfs/review/#choices)　·　[模拟技术面试](/blog/layerfs/review/#interview)
+
 ## 先认清三处能读文件的地方
 
 假设只有 Alice 在写。她把 10 改成 12。以下每一步都等上一步成功，挂载的读数取自同一个工作区。
@@ -49,6 +51,24 @@ LayerFS 试着让普通程序照旧用 `open`、`read` 和 `rename`，同时让�
 **提交过程中又写了一次，这次写入算哪一轮？** 先看 [13 截断与扩展](/blog/layerfs/generations/) 的八个格子，再动手换一次 [15 捕获时机](/blog/layerfs/capture/)。如果丢的是操作的回复，翻到 [11 Store](/blog/layerfs/store/) 和 [16 发布与恢复](/blog/layerfs/publish/)。这时最危险的动作可能恰好是再按一下提交。
 
 **在给 Agent 选运行环境。** 先用 [02 历史图](/blog/layerfs/history/) 认清分支和主线，再看 [17 冲突](/blog/layerfs/merge/)、[18 发布](/blog/layerfs/branches/)、[19 谁能进挂载](/blog/layerfs/control/) 和 [20 设计评审](/blog/layerfs/review/)。带着开头那两行输出去看最后一课，试着给报告补一个足够有用的字段。
+
+<div id="practice"></div>
+
+## 学到哪一步，可以把书合上讲给别人听
+
+找一张白纸，左边只写 `limit=10`，右边写 `limit=12`。让朋友任选一次打断你的机会，问「如果就在这里杀掉进程呢？」。先问清杀的是谁，再回答。你讲到哪一步、停掉哪个进程，决定了答案。后面几次练习都能用同一张纸。
+
+| 读到这里 | 合上文章，给自己一个任务 | 讲到哪句话才算交代清楚 |
+| --- | --- | --- |
+| [第 5 课](/blog/layerfs/visibility/#crash) | 画出程序、内核、daemon 和 Store，再擦掉一个进程 | 指出仍有谁握着那次写入，能从哪个入口验证 |
+| [第 10 课](/blog/layerfs/packs/#storage-case) | 画出文件名、serial、文件根和 pack。依次改名、改字节、重新打包 | 说明每次哪些身份保持不变，为什么可以省下一次工作 |
+| [第 14 课](/blog/layerfs/requests/#one-byte) | 把一次写入追到 Rust 里的判定和回复，再接到一次 Commit | 能说出谁推进了分支，哪个步骤结束时还没有推进 |
+| [第 16 课](/blog/layerfs/publish/#receipts) | 把第二次写入移到捕获之后，再把最后一个回包拿掉 | 能分别回答共享历史、本地视图、调用者已知事实 |
+| [第 19 课](/blog/layerfs/control/#process-map) | 把执行位置从宿主换到容器，再把 Store 换成 PostgreSQL | 分清谁启动程序、谁接文件请求、谁连数据库 |
+
+到了[最后一课](/blog/layerfs/review/#interview)，可以把同一个项目讲成四种长度。30 秒给出要解决的问题，3 分钟画完整架构，10 分钟追一次写入，30 分钟接受追问。练习时别急着看参考回答。先把你最有把握的一句话写下来，再找一个让它失效的条件。
+
+举个例子。「同一份数据只存一次」听起来像内容寻址的好处。把它缩到「同一个 Store 内，两份按同一策略完整构造的小文件，可以复用同一个 WholeFile 对象」。这句话稍长了一点，但别人追问不同 Store、硬链接、局部编辑和物理占用时，你知道该从哪里接着讲。
 
 ## 读到同一个英文词，先看看谁在用它
 
